@@ -3,7 +3,7 @@
 个人 YouTube 精学站点：输入视频链接后自动在服务端完成
 
 - 获取视频信息与章节（失败时用最少信息继续）
-- 通过 yt-dlp 下载视频（默认 1080p 上限，可配），ffmpeg 抽出 16k 单声道音频
+- 通过 yt-dlp 下载视频（默认 360p 上限，可配 `VIDEO_MAX_HEIGHT`；仅用于抽音频与 640 宽抽帧），ffmpeg 抽出 16k 单声道音频
 - 语音识别（ASR）生成带时间戳的分段：可选本地 faster-whisper（CPU，离线 fallback）、SiliconFlow 云端 API（`XingChenAGI/XingChenGSR-V1.0`，远程部署默认）或 ModelScope 创空间（实验）
 - LLM 修正识别错误/同音字/标点（可关闭），非中文内容再由 LLM 翻译为简体中文
 - 按预习文稿章节抽帧
@@ -62,11 +62,11 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 | `HOST` | `127.0.0.1` | 监听地址。非回环地址且未配置管理员密码时服务会拒绝启动（除非 `ALLOW_INSECURE_NO_AUTH=1`） |
 | `PORT` | `8787` | 监听端口 |
 | `DATA_DIR` | `./data` | SQLite 数据库与媒体文件目录 |
-| `PROXY` | 见下方优先级 | 传给 yt-dlp 的代理；支持逗号分隔多个候选按序故障切换；显式置空字符串则强制直连 |
+| `PROXY` | 见下方优先级 | 传给 yt-dlp 的代理；支持逗号分隔多个候选按序故障切换（仅在 bot-check/连接/网络错误时切换，**下载缓慢不会自动切换**）；显式置空字符串则强制直连。远程部署示例：`PROXY=http://192.168.5.65:7890,http://127.0.0.1:7891`（本机 Clash 优先，远程 mihomo 媒体组兜底；本机 Clash 依赖 owner PC 开机） |
 | `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` | `http://127.0.0.1:7890` | 未设置 `PROXY` 时依次读取（同时识别小写形式），作为 yt-dlp `--proxy`（也支持逗号列表） |
 | `YTDLP` | `bin/yt-dlp.exe`（Windows）/ `bin/yt-dlp` | yt-dlp 可执行文件 |
 | `YTDLP_COOKIES` | `<DATA_DIR>/cookies.txt`（文件存在才传） | Netscape 格式 cookies 文件；显式置空则禁用；没有文件时不会传 `--cookies` |
-| `VIDEO_MAX_HEIGHT` | `1080` | yt-dlp 下载清晰度上限；格式优先 `bestvideo[height<=N][vcodec^=avc1]+bestaudio[ext=m4a]`（同分辨率体积更小、下载更快），无 avc1 时回退 `bestvideo[height<=N]+bestaudio`，再由 ffmpeg 合并 |
+| `VIDEO_MAX_HEIGHT` | `360` | yt-dlp 下载清晰度上限；视频文件只用于抽音频（ASR）和抽帧，前端播放走 YouTube iframe。抽帧固定缩放到 640 宽输出 640×360，因此 360p 源与 1080p 源的抽帧尺寸相同，而体积/下载耗时约为 1/10~1/15。格式优先 `bestvideo[height<=N][vcodec^=avc1]+bestaudio[ext=m4a]`，无 avc1 回退 `bestvideo[height<=N]+bestaudio`，该分辨率无视频流时回退 `bestvideo+bestaudio/best`（最高可用流）。需要更小可继续调低到 `240` / `144`（抽帧会被放大变模糊）；下限 144 |
 | `FFMPEG` | `ffmpeg` | ffmpeg 可执行文件 |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 从 `~/.omp/agent/models.yml` 的 `open-design` provider 读取 | OpenAI 兼容的 Chat Completions 接口（直连，不走代理）；用于 ASR 修正、字幕翻译、文稿、测验 |
 | `ASR_PROVIDER` | `local` | `siliconflow`（云端，推荐/远程默认）、`local`（本地 faster-whisper）或 `modelscope-studio`（创空间 gradio_api） |
@@ -281,5 +281,5 @@ curl -fsS --max-time 5 http://127.0.0.1:8787/healthz >/dev/null || sudo systemct
 - 服务端顺序执行任务（一次一个），避免并发触发 YouTube 风控；生成期间刷新/重新打开页面会自动接着显示进度。
 - 任务列表/学习页可「停止」生成：运行中的任务会终止 yt-dlp/ffmpeg/Python ASR 子进程与 LLM 请求，状态变为「已取消」，可随时重试；删除运行中任务同样会先终止后台管线。
 - 服务重启时，正在运行的任务会标记为中断，可点「重试」重新生成。
-- 任务会在媒体目录生成 `video.mp4`（默认 ≤1080p）、`audio.wav`（16k mono）、`meta.json`；SiliconFlow 还会生成 `asr-chunk-*.mp3` 分块。重试会复用已下载视频，仅重跑音频/识别阶段。
+- 任务会在媒体目录生成 `video.mp4`（≤`VIDEO_MAX_HEIGHT`，默认 360p，仅用于抽音频与抽帧）、`audio.wav`（16k mono）、`meta.json`；SiliconFlow 还会生成 `asr-chunk-*.mp3` 分块。重试会复用已下载视频，仅重跑音频/识别阶段。
 - SiliconFlow ASR 失败时任务会保留已下载视频并显示错误（如 401/403 key 无效、429 限流重试耗尽、超限）；修正 env 后点「重试」即可，无需重新下载。
