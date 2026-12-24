@@ -257,7 +257,15 @@ async function init(id) {
   }
 
   function renderTranscript(container, transcript) {
-    const srcLabel = transcript.source === 'human' ? '人工字幕' : transcript.source === 'auto' ? '自动字幕' : 'AI 翻译字幕';
+    const srcLabel = {
+      asr: '本地语音识别',
+      'asr+llm': '本地语音识别 + LLM 修正',
+      'asr+translated': '本地语音识别 + AI 翻译',
+      'asr+llm+translated': '本地语音识别 + LLM 修正 + AI 翻译',
+      translated: 'AI 翻译字幕',
+      human: '人工字幕',
+      auto: '自动字幕',
+    }[transcript.source] || '字幕';
     container.innerHTML = `<div class="transcript-note">字幕来源：${srcLabel}（${esc(transcript.lang)}）· 点击任意一句跳转到对应位置</div>
       <div class="transcript-list">${transcript.segments.map((s, i) => `<button class="seg" type="button" data-i="${i}" data-start="${s.start}"><span class="seg-time">${fmt(s.start)}</span><span class="seg-text">${esc(s.text)}</span></button>`).join('')}</div>`;
     activeSegs = transcript.segments;
@@ -366,7 +374,7 @@ async function init(id) {
     if (task.transcript) {
       if (!st.transcriptDone) { renderTranscript(el.panels.transcript, task.transcript); st.transcriptDone = true; }
     } else if (!st.transcriptDone) {
-      el.panels.transcript.innerHTML = `<div class="placeholder">💬 字幕获取中…<br><small>${esc(waitText)}</small></div>`;
+      el.panels.transcript.innerHTML = `<div class="placeholder">🎧 语音识别字幕生成中…<br><small>${esc(waitText)}</small></div>`;
     }
     if (task.quiz) {
       if (!st.quizDone) { renderQuiz(el.panels.quiz, task.quiz); st.quizDone = true; }

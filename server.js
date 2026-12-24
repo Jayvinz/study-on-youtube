@@ -372,7 +372,14 @@ for (const id of db.listByStatus('queued')) enqueue(id);
 server.listen(config.port, config.host, () => {
   console.log(`YT 精学已启动: http://${config.host}:${config.port}`);
   console.log(`LLM: ${config.llm.model || '(未配置)'} @ ${config.llm.baseUrl || '-'}`);
-  console.log(`代理: ${config.proxy ? maskProxy(config.proxy) : '(直连)'}`);
+  console.log(`代理: ${config.proxies.length ? config.proxies.map(maskProxy).join(', ') : '(直连)'}`);
+  const asrDesc = config.asr.provider === 'siliconflow'
+    ? `SiliconFlow (${config.asr.model} @ ${config.asr.siliconflow.baseUrl})`
+    : config.asr.provider === 'modelscope-studio'
+      ? `ModelScope Studio (${config.asr.model})`
+      : `本地 ASR (${config.asr.model}${config.asr.lang ? `, lang=${config.asr.lang}` : ', 自动检测语言'})`;
+  console.log(`字幕管线: ${asrDesc} (provider=${config.asr.provider}) + LLM 修正${config.asr.llmFix ? '开' : '关'}`);
+  console.log(`Cookies: ${config.cookieFile && fs.existsSync(config.cookieFile) ? '已启用' : '未配置（可设置 YTDLP_COOKIES）'}`);
   console.log(`登录保护: ${config.auth.enabled ? '已启用' : '未启用（仅适合本机使用）'}`);
   if (!config.auth.enabled && !isLoopbackHost(config.host)) {
     console.warn('[security] 警告：ALLOW_INSECURE_NO_AUTH=1 已启用，无密码监听非本机地址，请勿暴露到公网');
