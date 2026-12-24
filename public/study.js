@@ -11,33 +11,46 @@ let activeSegs = null;
 let activeSegEls = null;
 let activeIdx = -1;
 let pendingSeek = null;
+let ytApiPromise = null;
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) window.__flushNotes?.();
 });
 window.addEventListener('beforeunload', () => window.__flushNotes?.());
 
-function loadYtApi() {
+function loadYtApi(force = false) {
   if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
-  return new Promise((resolve) => {
+  if (ytApiPromise && !force) return ytApiPromise;
+  let p = null;
+  p = new Promise((resolve) => {
     let done = false;
-    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    const finish = (v) => {
+      if (done) return;
+      done = true;
+      clearInterval(poll);
+      clearTimeout(timer);
+      if (ytApiPromise === p) ytApiPromise = null;
+      resolve(v);
+    };
     const prev = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       if (typeof prev === 'function') { try { prev(); } catch {} }
-      finish(window.YT);
+      finish(window.YT && window.YT.Player ? window.YT : null);
     };
+    if (force) document.querySelector('script[src="https://www.youtube.com/iframe_api"]')?.remove();
     if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
       const s = document.createElement('script');
       s.src = 'https://www.youtube.com/iframe_api';
-      s.onerror = () => finish(null);
+      s.onerror = () => { s.remove(); finish(null); };
       document.head.appendChild(s);
     }
-    const t = setInterval(() => {
-      if (window.YT && window.YT.Player) { clearInterval(t); finish(window.YT); }
+    const poll = setInterval(() => {
+      if (window.YT && window.YT.Player) finish(window.YT);
     }, 300);
-    setTimeout(() => { clearInterval(t); finish(window.YT && window.YT.Player ? window.YT : null); }, 10000);
+    const timer = setTimeout(() => finish(window.YT && window.YT.Player ? window.YT : null), 10000);
   });
+  ytApiPromise = p;
+  return p;
 }
 
 const id = (location.pathname.match(/^\/study\/([a-f0-9]+)\/?$/) || [])[1];
@@ -103,6 +116,57 @@ async function init(id) {
   const playerWrap = document.getElementById('player-wrap');
   const btnTheater = document.getElementById('btn-theater');
   const btnFullscreen = document.getElementById('btn-fullscreen');
+  const playerOverlay = document.getElementById('player-overlay');
+  const playerSpinner = document.getElementById('player-spinner');
+  const playerOverlayText = document.getElementById('player-overlay-text');
+  const playerOverlayHint = document.getElementById('player-overlay-hint');
+  const playerRetry = document.getElementById('player-retry');
+  const playerCaption = document.getElementById('player-caption');
+  let playerLoadTimer = null;
+  let playerFailed = false;
+  let captionText = null;
+
+  function setCaption(text) {
+    const next = String(text || '').trim();
+    if (next === captionText) return;
+    captionText = next;
+    playerCaption.textContent = next;
+    playerCaption.hidden = !next;
+  }
+
+  function setPlayerOverlay(mode, detail = '') {
+    playerOverlay.hidden = mode === 'hidden';
+    if (mode === 'hidden') return;
+    const loading = mode === 'loading';
+    playerSpinner.hidden = !loading;
+    playerOverlayText.textContent = loading ? '播放器加载中…' : '播放器加载失败';
+    playerOverlayHint.textContent = loading ? '' : [detail, '请检查网络能否访问 YouTube，或稍后重试。'].filter(Boolean).join(' ');
+    playerRetry.hidden = loading;
+  }
+
+  function clearPlayerLoadTimer() {
+    clearTimeout(playerLoadTimer);
+    playerLoadTimer = null;
+  }
+
+  function showPlayerError(detail) {
+    playerFailed = true;
+    clearPlayerLoadTimer();
+    setCaption('');
+    setPlayerOverlay('error', detail);
+  }
+
+  function markPlayerReady() {
+    playerFailed = false;
+    playerReady = true;
+    clearPlayerLoadTimer();
+    setPlayerOverlay('hidden');
+    if (pendingSeek != null && player && typeof player.seekTo === 'function') {
+      player.seekTo(pendingSeek, true);
+      pendingSeek = null;
+    }
+    syncTime();
+  }
   function setTheater(on, persist = true) {
     studyEl.classList.toggle('theater', on);
     btnTheater.textContent = on ? '标准' : '宽屏';
@@ -128,49 +192,113 @@ async function init(id) {
   let saveTimer = null;
   let saving = false;
 
+  playerRetry.addEventListener('click', () => {
+    if (st.videoId) setupPlayer(st.videoId, true);
+  });
+
   function seekTo(t) {
     const target = Math.max(0, Number(t) || 0);
     if (player && playerReady && typeof player.seekTo === 'function') {
       player.seekTo(target, true);
       player.playVideo();
+      syncTime();
     } else {
       pendingSeek = target;
     }
   }
 
-  function setupPlayer(videoId) {
-    if (st.videoId === videoId) return;
+  function setupPlayer(videoId, force = false) {
+    if (!force && st.videoId === videoId) return;
+    if (force) {
+      clearPlayerLoadTimer();
+      try { player?.destroy?.(); } catch {}
+      player = null;
+      playerReady = false;
+      playing = false;
+      const ytEl = document.getElementById('yt-player');
+      if (ytEl) ytEl.innerHTML = '';
+      activeIdx = -1;
+    }
     st.videoId = videoId;
-    loadYtApi().then((YT) => {
-      if (!YT) return;
-      player = new YT.Player('yt-player', {
-        videoId,
-        playerVars: { enablejsapi: 1, origin: location.origin, rel: 0, playsinline: 1 },
-        events: {
-          onReady: () => {
-            playerReady = true;
-            if (pendingSeek != null && player && typeof player.seekTo === 'function') {
-              player.seekTo(pendingSeek, true);
-              pendingSeek = null;
-            }
+    playerFailed = false;
+    setCaption('');
+    setPlayerOverlay('loading');
+    clearPlayerLoadTimer();
+    playerLoadTimer = setTimeout(() => {
+      if (!playerReady) showPlayerError('加载超时。');
+    }, 20000);
+    loadYtApi(force).then((YT) => {
+      if (st.videoId !== videoId) return;
+      if (!YT) {
+        showPlayerError('无法加载 YouTube 播放器脚本。');
+        return;
+      }
+      try {
+        player = new YT.Player('yt-player', {
+          videoId,
+          playerVars: { enablejsapi: 1, origin: location.origin, rel: 0, playsinline: 1 },
+          events: {
+            onReady: () => {
+              if (st.videoId !== videoId) return;
+              markPlayerReady();
+            },
+            onStateChange: (e) => {
+              if (st.videoId !== videoId) return;
+              playing = e.data === 1;
+              if (!playerFailed && !playerReady) markPlayerReady();
+              syncTime();
+            },
+            onError: (e) => {
+              if (st.videoId !== videoId) return;
+              const code = e?.data;
+              const detail = {
+                2: '视频参数无效。',
+                5: '当前浏览器无法播放该视频。',
+                100: '视频不存在或已设为私密。',
+                101: '视频不允许嵌入播放。',
+                150: '视频不允许嵌入播放。',
+              }[code] || (code != null ? `YouTube 播放错误（代码 ${code}）。` : '');
+              showPlayerError(detail);
+            },
           },
-          onStateChange: (e) => { playing = e.data === 1; },
-        },
-      });
+        });
+      } catch (err) {
+        showPlayerError(`初始化失败：${err?.message || err}。`);
+      }
       if (!syncTimer) syncTimer = setInterval(syncTime, 250);
     });
   }
 
+  function captionAt(t) {
+    const segs = activeSegs;
+    if (!segs || !segs.length) return '';
+    let lo = 0;
+    let hi = segs.length - 1;
+    let idx = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (Number(segs[mid].start) <= t) { idx = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    for (let i = idx; i >= 0; i--) {
+      const s = segs[i];
+      if (Number(s.start) <= t && t <= Number(s.end)) return String(s.text || '').trim();
+    }
+    return '';
+  }
+
   function syncTime() {
     if (!playerReady || !player || typeof player.getCurrentTime !== 'function') return;
+    let t;
+    try { t = Number(player.getCurrentTime()); } catch { return; }
+    if (!Number.isFinite(t)) return;
+    setCaption(captionAt(t));
     if (!activeSegs || !activeSegEls || !activeSegEls.length) return;
-    const t = player.getCurrentTime();
     const segs = activeSegs;
     let idx = activeIdx;
     if (idx < 0 || idx >= segs.length) idx = 0;
     while (idx > 0 && segs[idx].start > t) idx--;
     while (idx < segs.length - 1 && segs[idx + 1].start <= t) idx++;
-    if (segs[idx].start > t) idx = -1;
+    if (idx >= 0 && (segs[idx].start > t || t > Number(segs[idx].end))) idx = -1;
     if (idx === activeIdx) return;
     if (activeIdx >= 0) activeSegEls[activeIdx]?.classList.remove('active');
     activeIdx = idx;
@@ -272,6 +400,7 @@ async function init(id) {
     activeSegEls = Array.from(container.querySelectorAll('.seg'));
     activeIdx = -1;
     activeSegEls.forEach((node) => node.addEventListener('click', () => seekTo(Number(node.dataset.start))));
+    syncTime();
   }
 
   function renderQuiz(container, quiz) {
@@ -356,6 +485,7 @@ async function init(id) {
     }
 
     if (task.videoId) setupPlayer(task.videoId);
+    else if (!st.videoId) showPlayerError('缺少视频 ID。');
 
     if (!st.notesLoaded) {
       el.notes.value = task.notes || '';
