@@ -62,7 +62,7 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 | `HOST` | `127.0.0.1` | 监听地址。非回环地址且未配置管理员密码时服务会拒绝启动（除非 `ALLOW_INSECURE_NO_AUTH=1`） |
 | `PORT` | `8787` | 监听端口 |
 | `DATA_DIR` | `./data` | SQLite 数据库与媒体文件目录 |
-| `PROXY` | 见下方优先级 | 传给 yt-dlp 的代理；支持逗号分隔多个候选按序故障切换（仅在 bot-check/连接/网络错误时切换，**下载缓慢不会自动切换**）；显式置空字符串则强制直连。远程部署示例：`PROXY=http://192.168.5.65:7890,http://127.0.0.1:7891`（本机 Clash 优先，远程 mihomo 媒体组兜底；本机 Clash 依赖 owner PC 开机） |
+| `PROXY` | 见下方优先级 | 传给 yt-dlp 的代理；支持逗号分隔多个候选按序故障切换（仅在 bot-check/连接/网络错误时切换，**下载缓慢不会自动切换**）；显式置空字符串则强制直连。默认指向本机 mihomo/Clash mixed-port `http://127.0.0.1:7890` |
 | `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` | `http://127.0.0.1:7890` | 未设置 `PROXY` 时依次读取（同时识别小写形式），作为 yt-dlp `--proxy`（也支持逗号列表） |
 | `YTDLP` | `bin/yt-dlp.exe`（Windows）/ `bin/yt-dlp` | yt-dlp 可执行文件 |
 | `YTDLP_COOKIES` | `<DATA_DIR>/cookies.txt`（文件存在才传） | Netscape 格式 cookies 文件；显式置空则禁用；没有文件时不会传 `--cookies` |
@@ -104,7 +104,7 @@ HTTPS_PROXY=http://127.0.0.1:7890 npm start
 PROXY=socks5://127.0.0.1:1080 npm start
 PROXY= npm start            # 强制直连
 # 方式三：逗号分隔多候选，按顺序尝试；bot-check/连接错误自动换下一个
-PROXY=http://127.0.0.1:7891,http://127.0.0.1:7890 npm start
+PROXY=http://127.0.0.1:7890,http://127.0.0.1:7897 npm start
 ```
 
 未配置任何代理变量时保留历史默认 `http://127.0.0.1:7890`。注意：只要设置了 `PROXY`（即使是空值）就会覆盖 `HTTPS_PROXY` 等变量；需要走代理时不要同时写 `PROXY=`。LLM 请求由 Node 内置 `fetch` 直连发出，不支持代理；如 LLM 也在受限网络内，请让 `LLM_BASE_URL` 指向可达地址。启动日志会打印实际生效的代理候选（URL 中的凭据以 `***` 脱敏）。
@@ -121,32 +121,12 @@ yt-dlp 每次调用（元数据/视频）都会按候选顺序尝试；遇到 `S
 
 应用只在 cookies 文件真实存在时传 `--cookies <path>`；文件不存在则明确不传（不会报错）。`YTDLP_COOKIES=`（显式置空）可禁用 cookies。cookies 会过期，失效后重新导出并重启任务即可。
 
-### 独立媒体出口（mihomo listener，可选）
+### 代理与 YouTube 节点选择
 
-mihomo（Clash.Meta 内核）支持在配置中为 ytstudy 单独开一个入站端口并绑定专用策略组，不影响其他流量：
+ytstudy 默认只依赖本机 mihomo/Clash 的 mixed-port `http://127.0.0.1:7890`，不单开 listener 或专用分组；yt-dlp 请求经 mihomo 现有规则转发（YouTube 规则指向 `良心云` 组）。
 
-```yaml
-proxy-groups:
-  # 仅放实测能过 YouTube 校验的节点
-  - { name: 媒体解锁, type: fallback, proxies: [🇬🇧英国伦敦01|CTCU|0.1x, 🇬🇧英国伦敦02|CTCU|0.1x] }
-
-listeners:
-  - name: ytstudy-media
-    type: mixed
-    listen: 127.0.0.1
-    port: 7891
-    proxy: 媒体解锁
-```
-
-修改前备份 `config.yaml`，先 `mihomo -t -f <新配置> -d <配置目录>` 校验，再通过 API `PUT /configs?force=true`（body `{"path":"<配置路径>"}`）热加载或重启 mihomo。验证 `curl -x http://127.0.0.1:7891 ...` 可用后，让 ytstudy 使用：
-
-```bash
-PROXY=http://127.0.0.1:7891
-# 或带故障切换：
-PROXY=http://127.0.0.1:7891,http://127.0.0.1:7890
-```
-
-如果所用 mihomo 版本不支持 `listeners` / `proxy` 字段，不要强行改内核配置：保留原有代理端口，用上面的多代理候选列表（或单独起一个 mihomo 实例）即可。
+- 若当前 `良心云` 选中节点被 YouTube 判定需要登录（`Sign in to confirm you're not a bot`），在 mihomo 面板/API 里把 `良心云` 切到实测可用的节点（或加 `cookies.txt`），或通过 `PROXY` 候选列表指向其他端口；多个入口可用时再配逗号列表。
+- 不建议在远程 mihomo 配置里保留额外的 listener/专用分组：会复制同一个上游节点选择，增加维护点；直接用 `127.0.0.1:7890` + 正确节点即可。
 
 ### 模型下载与 ASR 依赖安装（Linux）
 
