@@ -15,8 +15,9 @@ let ytApiPromise = null;
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) window.__flushNotes?.();
+  else window.__resumeNotes?.();
 });
-window.addEventListener('beforeunload', () => window.__flushNotes?.());
+window.addEventListener('pagehide', () => window.__flushNotes?.());
 
 function loadYtApi(force = false) {
   if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
@@ -75,6 +76,7 @@ async function init(id) {
     notesPreview: document.getElementById('notes-preview'),
     notesBody: document.getElementById('notes-body'),
     togglePreview: document.getElementById('toggle-preview'),
+    btnSaveNotes: document.getElementById('btn-save-notes'),
     notesStatus: document.getElementById('notes-status'),
     panels: {
       doc: document.getElementById('panel-doc'),
@@ -190,8 +192,13 @@ async function init(id) {
   }
 
   const st = { notesLoaded: false, notesSaved: '', docDone: false, transcriptDone: false, quizDone: false, videoId: null };
+  const AUTOSAVE_MS = 1000;
+  const MAX_SAVE_WAIT_MS = 5000;
   let saveTimer = null;
+  let maxWaitTimer = null;
   let saving = false;
+  let saveQueued = false;
+  let savedLabel = '';
 
   playerRetry.addEventListener('click', () => {
     if (st.videoId) setupPlayer(st.videoId, true);
@@ -310,34 +317,101 @@ async function init(id) {
     }
   }
 
-  async function saveNotes() {
+  function notesDirty() {
+    return st.notesLoaded && el.notes.value !== st.notesSaved;
+  }
+  function savedTimeLabel(ts) {
+    return '已保存 ' + new Date(ts || Date.now()).toLocaleTimeString('zh-CN', { hour12: false });
+  }
+  function clearSaveTimers() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    clearTimeout(maxWaitTimer);
+    maxWaitTimer = null;
+  }
+  function scheduleAutoSave() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { saveTimer = null; saveNotes(); }, AUTOSAVE_MS);
+    if (!maxWaitTimer) {
+      // 持续输入时兜底：从这轮未保存编辑起最多等 5s 必存一次
+      maxWaitTimer = setTimeout(() => { maxWaitTimer = null; saveNotes(); }, MAX_SAVE_WAIT_MS);
+    }
+  }
+  function setSaveBusy(busy) {
+    el.btnSaveNotes.disabled = busy;
+    el.btnSaveNotes.textContent = busy ? '保存中…' : '保存';
+    el.btnSaveNotes.setAttribute('aria-busy', String(busy));
+  }
+  async function saveNotes({ manual = false } = {}) {
     if (!st.notesLoaded) return;
+    clearSaveTimers();
+    if (saving) { saveQueued = true; return; }
     const notes = el.notes.value;
-    if (notes === st.notesSaved) return;
-    if (saving) { saveTimer = setTimeout(saveNotes, 300); return; }
+    if (notes === st.notesSaved) {
+      if (manual) el.notesStatus.textContent = savedLabel || '已保存';
+      return;
+    }
     saving = true;
+    setSaveBusy(true);
     el.notesStatus.textContent = '保存中…';
+    let ok = false;
     try {
       const r = await api(`/api/tasks/${id}/notes`, { method: 'PATCH', body: { notes } });
       st.notesSaved = notes;
-      el.notesStatus.textContent = '已保存 ' + new Date(r.notesAt).toLocaleTimeString('zh-CN', { hour12: false });
+      savedLabel = savedTimeLabel(r.notesAt);
+      el.notesStatus.textContent = notesDirty() ? '未保存' : savedLabel;
+      ok = true;
     } catch (e) {
       el.notesStatus.textContent = '保存失败：' + e.message;
     } finally {
       saving = false;
-      if (st.notesLoaded && el.notes.value !== st.notesSaved) saveTimer = setTimeout(saveNotes, 500);
+      setSaveBusy(false);
+      const dirty = notesDirty();
+      if (saveQueued) {
+        saveQueued = false;
+        if (dirty) saveNotes();
+        else if (ok) el.notesStatus.textContent = savedLabel;
+      } else if (ok && dirty) {
+        scheduleAutoSave();
+      }
     }
   }
-  window.__flushNotes = saveNotes;
+  function flushNotesOnHide() {
+    if (!st.notesLoaded) return;
+    clearSaveTimers();
+    const notes = el.notes.value;
+    if (notes === st.notesSaved) return;
+    try {
+      fetch(`/api/tasks/${id}/notes`, {
+        method: 'PATCH',
+        keepalive: true,
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ notes }),
+      }).catch(() => {});
+    } catch {}
+  }
+  window.__flushNotes = flushNotesOnHide;
+  window.__resumeNotes = () => { if (notesDirty() && !saving) scheduleAutoSave(); };
 
   el.notes.addEventListener('input', () => {
     renderPreview();
     if (!st.notesLoaded) return;
-    el.notesStatus.textContent = '编辑中…';
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(saveNotes, 700);
+    if (!notesDirty()) {
+      clearSaveTimers();
+      el.notesStatus.textContent = savedLabel || '已保存';
+      return;
+    }
+    el.notesStatus.textContent = saving ? '未保存' : '编辑中…';
+    scheduleAutoSave();
   });
-  el.notes.addEventListener('blur', () => { clearTimeout(saveTimer); saveNotes(); });
+  el.notes.addEventListener('blur', () => { clearSaveTimers(); saveNotes(); });
+  el.btnSaveNotes.addEventListener('click', () => saveNotes({ manual: true }));
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    if (e.key.toLowerCase() !== 's') return;
+    e.preventDefault();
+    if (!e.repeat) saveNotes({ manual: true });
+  });
 
   document.getElementById('insert-time').addEventListener('click', () => {
     const t = player && playerReady ? Math.floor(player.getCurrentTime()) : 0;
@@ -497,7 +571,10 @@ async function init(id) {
       st.notesSaved = el.notes.value;
       st.notesLoaded = true;
       renderPreview();
-      if (task.notesAt) el.notesStatus.textContent = '已保存 ' + new Date(task.notesAt).toLocaleTimeString('zh-CN', { hour12: false });
+      if (task.notesAt) {
+        savedLabel = savedTimeLabel(task.notesAt);
+        el.notesStatus.textContent = savedLabel;
+      }
     }
 
     const waitText = task.status === 'cancelled' ? '任务已取消，请重试' : task.status === 'error' ? '生成中断，请重试' : task.status === 'ready' ? '暂无内容' : `${task.stage || '生成中'}…`;

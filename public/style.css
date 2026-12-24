@@ -273,7 +273,8 @@ button.primary:disabled { opacity: .6; cursor: default; }
 }
 .notes-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .notes-head h2 { margin: 0; font-size: 14px; }
-.notes-actions { display: flex; align-items: center; gap: 8px; }
+.notes-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.small-btn:disabled { opacity: .6; cursor: default; }
 .small-btn {
   border: 1px solid var(--border);
   background: transparent;
