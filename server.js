@@ -259,7 +259,14 @@ const server = http.createServer(async (req, res) => {
 
     // ── API ──
     if (pathname === '/api/tasks' && req.method === 'GET') {
-      return sendJson(res, 200, { tasks: db.listTasks() });
+      const favorite = ['1', 'true'].includes(String(url.searchParams.get('favorite') || '').toLowerCase());
+      const result = db.listTasks({
+        page: url.searchParams.get('page'),
+        limit: url.searchParams.get('limit'),
+        favorite,
+      });
+      // items 为规范字段，tasks 保留兼容旧前端/调用方
+      return sendJson(res, 200, { ...result, items: result.tasks });
     }
 
     if (pathname === '/api/tasks' && req.method === 'POST') {
@@ -301,6 +308,21 @@ const server = http.createServer(async (req, res) => {
       cancelTask(m[1]);
       if (wasActive) db.updateTask(m[1], { status: 'cancelled', stage: '已取消', error: null });
       return sendJson(res, 200, db.getTask(m[1]));
+    }
+
+    m = pathname.match(/^\/api\/tasks\/([a-f0-9]+)\/favorite$/);
+    if (m && (req.method === 'POST' || req.method === 'DELETE')) {
+      const row = db.getTaskRow(m[1]);
+      if (!row) return sendJson(res, 404, { error: '任务不存在' });
+      if (req.method === 'POST') {
+        let body = {};
+        try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: e.message }); }
+        const fav = body.favorite === undefined ? true : !!body.favorite;
+        db.setFavorite(m[1], fav);
+        return sendJson(res, 200, { ok: true, id: m[1], favorite: fav });
+      }
+      db.setFavorite(m[1], false);
+      return sendJson(res, 200, { ok: true, id: m[1], favorite: false });
     }
 
     m = pathname.match(/^\/api\/tasks\/([a-f0-9]+)\/notes$/);

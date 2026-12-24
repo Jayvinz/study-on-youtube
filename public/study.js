@@ -65,6 +65,7 @@ async function init(id) {
   const el = {
     title: document.getElementById('task-title'),
     meta: document.getElementById('task-meta'),
+    btnFavorite: document.getElementById('btn-favorite'),
     progressPanel: document.getElementById('progress-panel'),
     stage: document.getElementById('progress-stage'),
     pct: document.getElementById('progress-pct'),
@@ -438,6 +439,10 @@ async function init(id) {
   function update(task) {
     document.title = `${task.title || 'YT 精学'} · YT 精学`;
     el.title.textContent = task.title || task.videoId;
+    if (typeof task.favorite !== 'undefined') {
+      favorite = !!task.favorite;
+      renderFavorite();
+    }
     el.meta.innerHTML = [
       task.author ? esc(task.author) : '',
       task.duration ? fmt(task.duration) : '',
@@ -531,6 +536,35 @@ async function init(id) {
       pollTimer = null;
     }
   }
+
+  let favorite = false;
+  let favoriteBusy = false;
+  function renderFavorite() {
+    el.btnFavorite.hidden = false;
+    el.btnFavorite.textContent = favorite ? '★' : '☆';
+    el.btnFavorite.classList.toggle('active', favorite);
+    el.btnFavorite.title = favorite ? '取消收藏' : '收藏';
+    el.btnFavorite.setAttribute('aria-pressed', String(favorite));
+    el.btnFavorite.setAttribute('aria-label', favorite ? '取消收藏' : '收藏');
+  }
+  el.btnFavorite.addEventListener('click', async () => {
+    if (favoriteBusy) return;
+    favoriteBusy = true;
+    el.btnFavorite.disabled = true;
+    try {
+      const r = await api(`/api/tasks/${id}/favorite`, {
+        method: favorite ? 'DELETE' : 'POST',
+        body: favorite ? undefined : {},
+      });
+      favorite = !!r.favorite;
+      renderFavorite();
+    } catch (e) {
+      alert('收藏操作失败：' + e.message);
+    } finally {
+      favoriteBusy = false;
+      el.btnFavorite.disabled = false;
+    }
+  });
 
   await refresh();
 }
