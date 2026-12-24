@@ -1,0 +1,5 @@
+data/
+node_modules/
+cookies.txt
+*.log
+bin/yt-dlp*

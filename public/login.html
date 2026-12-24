@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>登录 · YT 精学</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">📺 YT 精学</a>
+    <span class="brand-sub">看视频 · 先预习 · 再测验 · 同步笔记</span>
+  </header>
+  <main class="login-wrap">
+    <form id="login-form" class="login-card">
+      <h1>管理员登录</h1>
+      <p class="login-tip">输入管理员密码后继续。未配置密码时仅允许本机访问。</p>
+      <input id="login-password" type="password" name="password" placeholder="管理员密码" autocomplete="current-password" required>
+      <div id="login-error" class="error-text"></div>
+      <button type="submit" class="primary" id="login-btn">登录</button>
+    </form>
+  </main>
+  <script type="module" src="/login.js"></script>
+</body>
+</html>

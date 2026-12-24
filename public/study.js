@@ -1,0 +1,398 @@
+import { esc, fmt, api, statusText, initSession } from './common.js';
+import { renderMarkdown } from './markdown.js';
+
+initSession();
+
+let player = null;
+let playerReady = false;
+let playing = false;
+let syncTimer = null;
+let activeSegs = null;
+let activeSegEls = null;
+let activeIdx = -1;
+let pendingSeek = null;
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) window.__flushNotes?.();
+});
+window.addEventListener('beforeunload', () => window.__flushNotes?.());
+
+function loadYtApi() {
+  if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof prev === 'function') { try { prev(); } catch {} }
+      finish(window.YT);
+    };
+    if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
+      const s = document.createElement('script');
+      s.src = 'https://www.youtube.com/iframe_api';
+      s.onerror = () => finish(null);
+      document.head.appendChild(s);
+    }
+    const t = setInterval(() => {
+      if (window.YT && window.YT.Player) { clearInterval(t); finish(window.YT); }
+    }, 300);
+    setTimeout(() => { clearInterval(t); finish(window.YT && window.YT.Player ? window.YT : null); }, 10000);
+  });
+}
+
+const id = (location.pathname.match(/^\/study\/([a-f0-9]+)\/?$/) || [])[1];
+if (!id) {
+  document.getElementById('task-title').textContent = '无效的任务链接';
+  document.getElementById('panel-doc').innerHTML = '<div class="placeholder">请从 <a href="/">任务列表</a> 进入学习页。</div>';
+} else {
+  init(id);
+}
+
+async function init(id) {
+  const el = {
+    title: document.getElementById('task-title'),
+    meta: document.getElementById('task-meta'),
+    progressPanel: document.getElementById('progress-panel'),
+    stage: document.getElementById('progress-stage'),
+    pct: document.getElementById('progress-pct'),
+    bar: document.getElementById('progress-bar'),
+    error: document.getElementById('task-error'),
+    notes: document.getElementById('notes'),
+    notesPreview: document.getElementById('notes-preview'),
+    notesBody: document.getElementById('notes-body'),
+    togglePreview: document.getElementById('toggle-preview'),
+    notesStatus: document.getElementById('notes-status'),
+    panels: {
+      doc: document.getElementById('panel-doc'),
+      transcript: document.getElementById('panel-transcript'),
+      quiz: document.getElementById('panel-quiz'),
+    },
+  };
+
+  document.querySelectorAll('.tab').forEach((btn) => btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b === btn));
+    for (const name of ['doc', 'transcript', 'quiz']) el.panels[name].hidden = name !== btn.dataset.tab;
+    if (btn.dataset.tab === 'transcript' && activeIdx >= 0) activeSegEls?.[activeIdx]?.scrollIntoView({ block: 'nearest' });
+  }));
+
+  // 笔记 Markdown 实时预览 + 显示/隐藏
+  function renderPreview() {
+    const src = el.notes.value;
+    el.notesPreview.innerHTML = src.trim()
+      ? renderMarkdown(src)
+      : '<p class="preview-empty">预览区：输入 Markdown 后在这里实时渲染。</p>';
+  }
+  function setPreviewVisible(visible, persist = true) {
+    el.notesBody.classList.toggle('hide-preview', !visible);
+    el.togglePreview.setAttribute('aria-pressed', String(visible));
+    el.togglePreview.classList.toggle('active', visible);
+    el.togglePreview.textContent = visible ? '预览' : '预览已隐藏';
+    if (persist) { try { localStorage.setItem('ytstudy.notesPreview', visible ? '1' : '0'); } catch {} }
+  }
+  let previewVisible = true;
+  try { previewVisible = localStorage.getItem('ytstudy.notesPreview') !== '0'; } catch {}
+  setPreviewVisible(previewVisible, false);
+  renderPreview();
+  el.togglePreview.addEventListener('click', () => {
+    previewVisible = !previewVisible;
+    setPreviewVisible(previewVisible);
+  });
+
+  // 视频区域：宽屏/标准切换 + 全屏
+  const studyEl = document.getElementById('study');
+  const playerWrap = document.getElementById('player-wrap');
+  const btnTheater = document.getElementById('btn-theater');
+  const btnFullscreen = document.getElementById('btn-fullscreen');
+  function setTheater(on, persist = true) {
+    studyEl.classList.toggle('theater', on);
+    btnTheater.textContent = on ? '标准' : '宽屏';
+    btnTheater.classList.toggle('active', on);
+    if (persist) { try { localStorage.setItem('ytstudy.theater', on ? '1' : '0'); } catch {} }
+  }
+  let theater = false;
+  try { theater = localStorage.getItem('ytstudy.theater') === '1'; } catch {}
+  setTheater(theater, false);
+  btnTheater.addEventListener('click', () => setTheater(!studyEl.classList.contains('theater')));
+  const canFullscreen = !!(playerWrap.requestFullscreen || playerWrap.webkitRequestFullscreen);
+  if (!canFullscreen) {
+    btnFullscreen.disabled = true;
+    btnFullscreen.title = '当前浏览器不支持全屏 API，可使用播放器自带的全屏按钮';
+  } else {
+    btnFullscreen.addEventListener('click', () => {
+      if (document.fullscreenElement) document.exitFullscreen?.();
+      else (playerWrap.requestFullscreen || playerWrap.webkitRequestFullscreen).call(playerWrap);
+    });
+  }
+
+  const st = { notesLoaded: false, notesSaved: '', docDone: false, transcriptDone: false, quizDone: false, videoId: null };
+  let saveTimer = null;
+  let saving = false;
+
+  function seekTo(t) {
+    const target = Math.max(0, Number(t) || 0);
+    if (player && playerReady && typeof player.seekTo === 'function') {
+      player.seekTo(target, true);
+      player.playVideo();
+    } else {
+      pendingSeek = target;
+    }
+  }
+
+  function setupPlayer(videoId) {
+    if (st.videoId === videoId) return;
+    st.videoId = videoId;
+    loadYtApi().then((YT) => {
+      if (!YT) return;
+      player = new YT.Player('yt-player', {
+        videoId,
+        playerVars: { enablejsapi: 1, origin: location.origin, rel: 0, playsinline: 1 },
+        events: {
+          onReady: () => {
+            playerReady = true;
+            if (pendingSeek != null && player && typeof player.seekTo === 'function') {
+              player.seekTo(pendingSeek, true);
+              pendingSeek = null;
+            }
+          },
+          onStateChange: (e) => { playing = e.data === 1; },
+        },
+      });
+      if (!syncTimer) syncTimer = setInterval(syncTime, 250);
+    });
+  }
+
+  function syncTime() {
+    if (!playerReady || !player || typeof player.getCurrentTime !== 'function') return;
+    if (!activeSegs || !activeSegEls || !activeSegEls.length) return;
+    const t = player.getCurrentTime();
+    const segs = activeSegs;
+    let idx = activeIdx;
+    if (idx < 0 || idx >= segs.length) idx = 0;
+    while (idx > 0 && segs[idx].start > t) idx--;
+    while (idx < segs.length - 1 && segs[idx + 1].start <= t) idx++;
+    if (segs[idx].start > t) idx = -1;
+    if (idx === activeIdx) return;
+    if (activeIdx >= 0) activeSegEls[activeIdx]?.classList.remove('active');
+    activeIdx = idx;
+    if (idx >= 0) {
+      const node = activeSegEls[idx];
+      node?.classList.add('active');
+      if (playing && !el.panels.transcript.hidden) node?.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  async function saveNotes() {
+    if (!st.notesLoaded) return;
+    const notes = el.notes.value;
+    if (notes === st.notesSaved) return;
+    if (saving) { saveTimer = setTimeout(saveNotes, 300); return; }
+    saving = true;
+    el.notesStatus.textContent = '保存中…';
+    try {
+      const r = await api(`/api/tasks/${id}/notes`, { method: 'PATCH', body: { notes } });
+      st.notesSaved = notes;
+      el.notesStatus.textContent = '已保存 ' + new Date(r.notesAt).toLocaleTimeString('zh-CN', { hour12: false });
+    } catch (e) {
+      el.notesStatus.textContent = '保存失败：' + e.message;
+    } finally {
+      saving = false;
+      if (st.notesLoaded && el.notes.value !== st.notesSaved) saveTimer = setTimeout(saveNotes, 500);
+    }
+  }
+  window.__flushNotes = saveNotes;
+
+  el.notes.addEventListener('input', () => {
+    renderPreview();
+    if (!st.notesLoaded) return;
+    el.notesStatus.textContent = '编辑中…';
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNotes, 700);
+  });
+  el.notes.addEventListener('blur', () => { clearTimeout(saveTimer); saveNotes(); });
+
+  document.getElementById('insert-time').addEventListener('click', () => {
+    const t = player && playerReady ? Math.floor(player.getCurrentTime()) : 0;
+    const stamp = `[${fmt(t)}] `;
+    const start = el.notes.selectionStart ?? el.notes.value.length;
+    const end = el.notes.selectionEnd ?? start;
+    el.notes.value = el.notes.value.slice(0, start) + stamp + el.notes.value.slice(end);
+    const pos = start + stamp.length;
+    el.notes.focus();
+    el.notes.setSelectionRange(pos, pos);
+    el.notes.dispatchEvent(new Event('input'));
+  });
+  const cancelBtn = document.getElementById('cancel-btn');
+  cancelBtn.addEventListener('click', async () => {
+    cancelBtn.disabled = true;
+    cancelBtn.textContent = '停止中…';
+    try {
+      await api(`/api/tasks/${id}/cancel`, { method: 'POST', body: {} });
+      refresh();
+    } catch (e) {
+      el.error.hidden = false;
+      el.error.textContent = e.message;
+    } finally {
+      cancelBtn.disabled = false;
+      cancelBtn.textContent = '停止生成';
+    }
+  });
+
+  function renderDoc(container, doc) {
+    const hasImage = doc.sections.some((s) => s.image);
+    const html = [];
+    if (doc.intro) html.push(`<div class="doc-intro"><p>${esc(doc.intro)}</p></div>`);
+    if (!hasImage && doc.thumbnail) html.push(`<img class="doc-hero" src="${esc(doc.thumbnail)}" alt="">`);
+    for (const s of doc.sections) {
+      html.push(`<article class="doc-section">
+        ${s.image ? `<img class="doc-img" src="${esc(s.image)}" alt="" loading="lazy">` : ''}
+        <h3><button class="time-link" data-seek="${s.time}" type="button">${fmt(s.time)}</button>${esc(s.heading)}</h3>
+        ${s.summary ? `<p>${esc(s.summary)}</p>` : ''}
+        ${s.points?.length ? `<ul>${s.points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+        ${s.terms?.length ? `<div class="terms">${s.terms.map((t) => `<div class="term"><b>${esc(t.term)}</b><span>${esc(t.desc)}</span></div>`).join('')}</div>` : ''}
+        ${s.question ? `<div class="think"><b>带着问题看：</b>${esc(s.question)}</div>` : ''}
+      </article>`);
+    }
+    container.innerHTML = html.join('');
+    container.querySelectorAll('[data-seek]').forEach((b) => b.addEventListener('click', () => seekTo(Number(b.dataset.seek))));
+  }
+
+  function renderTranscript(container, transcript) {
+    const srcLabel = transcript.source === 'human' ? '人工字幕' : transcript.source === 'auto' ? '自动字幕' : 'AI 翻译字幕';
+    container.innerHTML = `<div class="transcript-note">字幕来源：${srcLabel}（${esc(transcript.lang)}）· 点击任意一句跳转到对应位置</div>
+      <div class="transcript-list">${transcript.segments.map((s, i) => `<button class="seg" type="button" data-i="${i}" data-start="${s.start}"><span class="seg-time">${fmt(s.start)}</span><span class="seg-text">${esc(s.text)}</span></button>`).join('')}</div>`;
+    activeSegs = transcript.segments;
+    activeSegEls = Array.from(container.querySelectorAll('.seg'));
+    activeIdx = -1;
+    activeSegEls.forEach((node) => node.addEventListener('click', () => seekTo(Number(node.dataset.start))));
+  }
+
+  function renderQuiz(container, quiz) {
+    container.innerHTML = `<div class="quiz">${quiz.questions.map((q, qi) => `
+      <div class="quiz-q" data-q="${qi}">
+        <div class="q-title">${qi + 1}. ${esc(q.question)}</div>
+        <div class="opts">${q.options.map((o, oi) => `<label class="opt"><input type="radio" name="q${qi}" value="${oi}"><span>${esc(o)}</span></label>`).join('')}</div>
+        <div class="q-explain" hidden></div>
+      </div>`).join('')}
+      <div class="quiz-actions"><button id="quiz-submit" class="primary" type="button">提交答案</button><span id="quiz-result"></span></div>
+    </div>`;
+    container.querySelector('#quiz-submit').addEventListener('click', () => {
+      let correct = 0;
+      let answered = 0;
+      quiz.questions.forEach((q, qi) => {
+        const box = container.querySelector(`.quiz-q[data-q="${qi}"]`);
+        const picked = box.querySelector(`input[name="q${qi}"]:checked`);
+        box.querySelectorAll('.opt').forEach((lab, oi) => {
+          lab.classList.remove('correct', 'wrong');
+          if (oi === q.answer) lab.classList.add('correct');
+          if (picked && Number(picked.value) === oi && oi !== q.answer) lab.classList.add('wrong');
+        });
+        if (picked) {
+          answered++;
+          if (Number(picked.value) === q.answer) correct++;
+        }
+        const ex = box.querySelector('.q-explain');
+        ex.hidden = false;
+        ex.textContent = `正确答案：${q.options[q.answer]}。${q.explanation || ''}`;
+      });
+      container.querySelector('#quiz-result').textContent = `已答 ${answered}/${quiz.questions.length}，答对 ${correct} 题`;
+    });
+  }
+
+  function update(task) {
+    document.title = `${task.title || 'YT 精学'} · YT 精学`;
+    el.title.textContent = task.title || task.videoId;
+    el.meta.innerHTML = [
+      task.author ? esc(task.author) : '',
+      task.duration ? fmt(task.duration) : '',
+      `<span class="badge s-${task.status}">${esc(statusText(task))}</span>`,
+    ].filter(Boolean).join(' · ');
+
+    if (task.status === 'running' || task.status === 'queued') {
+      el.progressPanel.hidden = false;
+      el.error.hidden = true;
+      el.stage.textContent = task.status === 'queued' ? '排队中，等待前一个任务完成…' : (task.stage || '生成中…');
+      el.pct.textContent = `${task.progress || 0}%`;
+      el.bar.style.width = `${task.progress || 0}%`;
+      cancelBtn.hidden = false;
+    } else if (task.status === 'error' || task.status === 'cancelled') {
+      el.progressPanel.hidden = false;
+      el.stage.textContent = task.status === 'cancelled' ? '已取消' : '生成中断';
+      el.pct.textContent = '';
+      el.bar.style.width = '0%';
+      el.error.hidden = false;
+      el.error.innerHTML = `<span>${esc(task.status === 'cancelled' ? '任务已取消' : (task.error || '生成失败'))}</span><button class="primary" id="retry-btn" type="button">重试</button>`;
+      document.getElementById('retry-btn').onclick = async () => {
+        const btn = document.getElementById('retry-btn');
+        btn.disabled = true;
+        btn.textContent = '重试中…';
+        try {
+          await api(`/api/tasks/${id}/retry`, { method: 'POST', body: {} });
+          st.docDone = false;
+          st.transcriptDone = false;
+          st.quizDone = false;
+          activeSegs = null;
+          activeSegEls = null;
+          activeIdx = -1;
+          refresh();
+        } catch (e) {
+          el.error.querySelector('span').textContent = e.message;
+          btn.disabled = false;
+          btn.textContent = '重试';
+        }
+      };
+    } else {
+      el.progressPanel.hidden = true;
+    }
+    if (task.status !== 'running' && task.status !== 'queued') {
+      cancelBtn.hidden = true;
+    }
+
+    if (task.videoId) setupPlayer(task.videoId);
+
+    if (!st.notesLoaded) {
+      el.notes.value = task.notes || '';
+      st.notesSaved = el.notes.value;
+      st.notesLoaded = true;
+      renderPreview();
+      if (task.notesAt) el.notesStatus.textContent = '已保存 ' + new Date(task.notesAt).toLocaleTimeString('zh-CN', { hour12: false });
+    }
+
+    const waitText = task.status === 'cancelled' ? '任务已取消，请重试' : task.status === 'error' ? '生成中断，请重试' : task.status === 'ready' ? '暂无内容' : `${task.stage || '生成中'}…`;
+    if (task.doc) {
+      if (!st.docDone) { renderDoc(el.panels.doc, task.doc); st.docDone = true; }
+    } else if (!st.docDone) {
+      el.panels.doc.innerHTML = `<div class="placeholder">📝 预习文稿生成中…<br><small>${esc(waitText)}</small></div>`;
+    }
+    if (task.transcript) {
+      if (!st.transcriptDone) { renderTranscript(el.panels.transcript, task.transcript); st.transcriptDone = true; }
+    } else if (!st.transcriptDone) {
+      el.panels.transcript.innerHTML = `<div class="placeholder">💬 字幕获取中…<br><small>${esc(waitText)}</small></div>`;
+    }
+    if (task.quiz) {
+      if (!st.quizDone) { renderQuiz(el.panels.quiz, task.quiz); st.quizDone = true; }
+    } else if (!st.quizDone) {
+      el.panels.quiz.innerHTML = `<div class="placeholder">🧠 测验题生成中…<br><small>${esc(waitText)}</small></div>`;
+    }
+  }
+
+  let pollTimer = null;
+  async function refresh() {
+    let task;
+    try {
+      task = await api(`/api/tasks/${id}`);
+    } catch (e) {
+      el.title.textContent = '任务加载失败';
+      el.panels.doc.innerHTML = `<div class="placeholder">${esc(e.message)} · <a href="/">返回列表</a></div>`;
+      return;
+    }
+    update(task);
+    if (task.status === 'queued' || task.status === 'running') {
+      if (!pollTimer) pollTimer = setInterval(refresh, 1500);
+    } else if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+  }
+
+  await refresh();
+}

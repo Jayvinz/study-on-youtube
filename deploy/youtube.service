@@ -1,0 +1,36 @@
+[Unit]
+Description=YT Study (YouTube deep-study service)
+Documentation=file:///opt/youtube/README.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=youtube
+Group=youtube
+WorkingDirectory=/opt/youtube
+EnvironmentFile=/etc/ytstudy/youtube.env
+# 路径按发行版调整：which node
+ExecStart=/usr/bin/node /opt/youtube/server.js
+
+# 进程退出自动重启；配合外部 /healthz 探测（见 README）
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+KillMode=mixed
+
+# 基础加固（DATA_DIR 必须是 ReadWritePaths 之一）
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/var/lib/ytstudy
+
+[Install]
+WantedBy=multi-user.target

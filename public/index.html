@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YT 精学</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">📺 YT 精学</a>
+    <span class="brand-sub">看视频 · 先预习 · 再测验 · 同步笔记</span>
+    <span id="auth-slot" class="auth-slot"></span>
+  </header>
+  <main id="app">
+    <section class="hero">
+      <h1>YouTube 精学</h1>
+      <p>贴一个视频链接，自动补齐中文字幕、生成带图预习文稿与测验题；边看边记笔记，自动保存。</p>
+      <form id="create-form" class="create-form">
+        <input id="url-input" type="text" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" spellcheck="false">
+        <button type="submit" class="primary">开始精学</button>
+      </form>
+      <div id="form-error" class="error-text"></div>
+    </section>
+    <section id="task-list" class="task-list"></section>
+  </main>
+  <script type="module" src="/home.js"></script>
+</body>
+</html>

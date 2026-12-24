@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>学习 · YT 精学</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">📺 YT 精学</a>
+    <span class="brand-sub">看视频 · 先预习 · 再测验 · 同步笔记</span>
+    <span id="auth-slot" class="auth-slot"></span>
+  </header>
+  <main>
+    <section class="study" id="study">
+      <div class="study-head">
+        <a class="back" href="/">← 返回列表</a>
+        <div class="head-main">
+          <h1 id="task-title">加载中…</h1>
+          <div class="head-meta" id="task-meta"></div>
+        </div>
+      </div>
+      <div class="progress-panel" id="progress-panel" hidden>
+        <div class="progress-row"><span id="progress-stage"></span><span class="progress-right"><span id="progress-pct"></span><button id="cancel-btn" class="small-btn" type="button">停止生成</button></span></div>
+        <div class="bar big"><i id="progress-bar"></i></div>
+        <div id="task-error" class="error-box" hidden></div>
+      </div>
+      <div class="study-grid">
+        <div class="left-col">
+          <div class="player-card">
+            <div class="player-wrap" id="player-wrap"><div id="yt-player"></div></div>
+            <div class="player-foot">
+              <div class="player-hint">播放器由浏览器直接访问 YouTube 加载；字幕、文稿与抽帧来自本地服务端管线。</div>
+              <div class="player-actions">
+                <button id="btn-theater" class="small-btn" type="button" title="切换宽屏/标准布局">宽屏</button>
+                <button id="btn-fullscreen" class="small-btn" type="button" title="全屏播放">全屏</button>
+              </div>
+            </div>
+          </div>
+          <div class="notes-card">
+            <div class="notes-head">
+              <h2>我的笔记</h2>
+              <div class="notes-actions">
+                <button id="insert-time" class="small-btn" type="button" title="在光标处插入当前视频时间">⏱ 插入时间</button>
+                <button id="toggle-preview" class="small-btn" type="button" aria-pressed="true" title="显示/隐藏 Markdown 预览">预览</button>
+                <span id="notes-status" class="save-status"></span>
+              </div>
+            </div>
+            <div class="notes-body" id="notes-body">
+              <textarea id="notes" placeholder="边看边记，支持 Markdown（# 标题、**加粗**、- 列表、`代码`、> 引用），自动保存…"></textarea>
+              <div id="notes-preview" class="notes-preview markdown-body" aria-label="Markdown 预览"></div>
+            </div>
+          </div>
+        </div>
+        <div class="right-col">
+          <div class="tabs">
+            <button class="tab active" data-tab="doc" type="button">预习文稿</button>
+            <button class="tab" data-tab="transcript" type="button">字幕</button>
+            <button class="tab" data-tab="quiz" type="button">测验</button>
+          </div>
+          <div class="tab-panel" id="panel-doc"></div>
+          <div class="tab-panel" id="panel-transcript" hidden></div>
+          <div class="tab-panel" id="panel-quiz" hidden></div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/study.js"></script>
+</body>
+</html>
