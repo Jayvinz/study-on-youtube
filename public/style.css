@@ -162,7 +162,7 @@ button.primary:disabled { opacity: .6; cursor: default; }
 .back-links .back { padding-top: 0; }
 .title-row { display: flex; align-items: flex-start; gap: 8px; }
 .title-row h1 { flex: 1; min-width: 0; }
-.star-btn { flex: none; font-size: 16px; line-height: 1.2; padding: 3px 9px; color: var(--muted); }
+.star-btn { flex: none; font-size: 14px; line-height: 1.2; padding: 5px 12px; color: var(--muted); white-space: nowrap; }
 .star-btn[hidden] { display: none; }
 .star-btn.active { color: var(--star); border-color: var(--star); }
 .star-btn:hover { color: var(--star); border-color: var(--star); }

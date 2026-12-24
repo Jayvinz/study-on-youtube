@@ -541,7 +541,7 @@ async function init(id) {
   let favoriteBusy = false;
   function renderFavorite() {
     el.btnFavorite.hidden = false;
-    el.btnFavorite.textContent = favorite ? '★' : '☆';
+    el.btnFavorite.textContent = favorite ? '★ 取消收藏' : '☆ 收藏';
     el.btnFavorite.classList.toggle('active', favorite);
     el.btnFavorite.title = favorite ? '取消收藏' : '收藏';
     el.btnFavorite.setAttribute('aria-pressed', String(favorite));
