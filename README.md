@@ -66,7 +66,7 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 | `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` | `http://127.0.0.1:7890` | 未设置 `PROXY` 时依次读取（同时识别小写形式），作为 yt-dlp `--proxy`（也支持逗号列表） |
 | `YTDLP` | `bin/yt-dlp.exe`（Windows）/ `bin/yt-dlp` | yt-dlp 可执行文件 |
 | `YTDLP_COOKIES` | `<DATA_DIR>/cookies.txt`（文件存在才传） | Netscape 格式 cookies 文件；显式置空则禁用；没有文件时不会传 `--cookies` |
-| `VIDEO_MAX_HEIGHT` | `1080` | yt-dlp 下载清晰度上限；格式 `bestvideo[height<=N]+bestaudio/...` 并由 ffmpeg 合并 |
+| `VIDEO_MAX_HEIGHT` | `1080` | yt-dlp 下载清晰度上限；格式优先 `bestvideo[height<=N][vcodec^=avc1]+bestaudio[ext=m4a]`（同分辨率体积更小、下载更快），无 avc1 时回退 `bestvideo[height<=N]+bestaudio`，再由 ffmpeg 合并 |
 | `FFMPEG` | `ffmpeg` | ffmpeg 可执行文件 |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 从 `~/.omp/agent/models.yml` 的 `open-design` provider 读取 | OpenAI 兼容的 Chat Completions 接口（直连，不走代理）；用于 ASR 修正、字幕翻译、文稿、测验 |
 | `ASR_PROVIDER` | `local` | `siliconflow`（云端，推荐/远程默认）、`local`（本地 faster-whisper）或 `modelscope-studio`（创空间 gradio_api） |
