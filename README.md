@@ -4,7 +4,7 @@
 
 - 通过 yt-dlp（cookies + JS 运行时）获取视频信息（标题、时长、章节、封面）与最佳音轨
 - 只下载最佳音轨（m4a 优先），**完全不下载视频文件**；ffmpeg 转成 16k 单声道音频
-- 语音识别（ASR）生成带时间戳的分段：可选本地 faster-whisper（CPU，离线 fallback）、SiliconFlow 云端 API（`FunAudioLLM/SenseVoiceSmall`，远程部署默认）或 ModelScope 创空间（实验）
+- 语音识别（ASR）生成带时间戳的分段：默认本地 faster-whisper（CPU int8，离线免费，默认 `small` 模型），保留实验性的 ModelScope 创空间调用器
 - LLM 修正识别错误/同音字/标点（可关闭），非中文内容再由 LLM 翻译为简体中文
 - 生成中文预习文稿（含章节、要点、术语、思考题，纯文字，不再从原视频截图）
 - 生成 6 道中文单选测验题及解析
@@ -17,7 +17,7 @@
 yt-dlp 元数据/章节/封面（cookies 登录态 + JS 运行时解 n-challenge）
   → yt-dlp 只下载最佳音轨 audio-src.m4a（不下载视频）
   → ffmpeg 转成 16kHz mono WAV
-  → ASR provider（siliconflow / local / modelscope-studio）得到带时间戳分段
+  → ASR（本地 faster-whisper，默认 / modelscope-studio 实验）得到带时间戳分段
   → LLM 修正（ASR_LLM_FIX=1，批次校验失败/异常时保留识别原文）
   → 非中文内容 LLM 翻译为简体中文（中文内容跳过翻译）
   → 中文预习文稿（纯文字） → 测验
@@ -47,15 +47,14 @@ cookies 从哪里来：安装浏览器扩展（如 **Get cookies.txt LOCALLY**�
 
 `transcript_source` 会记录实际路径：`asr`、`asr+llm`、`asr+translated`、`asr+llm+translated`。ASR / 修正 / 翻译阶段均贯穿 `AbortSignal`，取消任务会终止对应 Python/ffmpeg 子进程、进行中的 ASR HTTP 请求与 LLM 请求。
 
-ASR 有三种 provider（`ASR_PROVIDER`，代码默认 `local`；本仓库远程部署设 `siliconflow`）：
+ASR provider（`ASR_PROVIDER`，默认 `local`）：
 
 | Provider | 说明 | 需要的配置 |
 |---|---|---|
-| `siliconflow`（推荐；远程默认） | 调用 `POST {SILICONFLOW_BASE_URL}/audio/transcriptions`，模型默认 `FunAudioLLM/SenseVoiceSmall`（SiliconFlow 免费）。`response_format=verbose_json` 下 SenseVoiceSmall 只返回整段 `text` + `language`，没有 `segments`：管线会清理文本里的 emoji/事件标记、按句切分，并在块时长内按字符占比估算每句时间戳；若换用返回 `segments` 的模型（如 `XingChenAGI/XingChenASR-V3.2-Ultra`），则直接使用返回的 `start/end`（`raw_text/refined_text` 兼容旧字段）。注意 `XingChenAGI/XingChenGSR-V1.0` 已被 SiliconFlow 停用（HTTP 403 Model disabled），不要再用。按 `ASR_CHUNK_SEC`（默认 300s）用 ffmpeg 切成 mp3 块后并发调用（默认 2 并发），偏移拼回绝对时间戳；429/5xx/网络错误指数退避重试（默认 3 次）。官方限制单请求 ≤ 50MB、≤ 1 小时 | `SILICONFLOW_API_KEY`（只放远程 env / 600 权限，勿提交仓库）；可选 `SILICONFLOW_BASE_URL`（默认 `https://api.siliconflow.cn/v1`）、`ASR_MODEL`、`ASR_CHUNK_SEC`、`ASR_CONCURRENCY`、`ASR_MAX_ATTEMPTS`、`ASR_API_TIMEOUT_MS` |
-| `local`（离线 fallback） | 本机 CPU `faster-whisper` + CTranslate2 int8；支持多语言自动检测；模型缓存到 `ASR_MODEL_DIR`；无外网/无 key 时可用 | `ASR_PYTHON` 指向装有 `faster-whisper` 的 Python（venv 或 `python3`）、`ASR_MODEL`、可选 `ASR_LANG` |
+| `local`（默认） | 本机 CPU `faster-whisper` + CTranslate2 int8；支持多语言自动检测；模型缓存到 `ASR_MODEL_DIR`；离线免费，无外部 key。实测 50 秒英文音频 `small` 模型识别约 5 秒，分段与时间戳由模型直接给出 | `ASR_PYTHON` 指向装有 `faster-whisper` 的 Python（venv 或 `python3`）、`ASR_MODEL`（默认 `small`）、可选 `ASR_LANG` |
 | `modelscope-studio`（预留/实验） | 调用 ModelScope 创空间 GLM-ASR-Nano-2512 的 `gradio_api`（上传音频 → ASR 文本 → SRT 生成接口拿时间戳）。需要创空间访问令牌；实现见 `lib/asr_modelscope.py`，API 名称自动发现，可用 `MODELSCOPE_ASR_API` / `MODELSCOPE_SRT_API` 覆盖 | `MODELSCOPE_API_TOKEN=ms-...`，可选 `MODELSCOPE_STUDIO_URL`、`MODELSCOPE_ASR_API`、`MODELSCOPE_SRT_API` |
 
-> 远程部署推荐 `ASR_PROVIDER=siliconflow`（无需下载模型，3.5 分钟视频实测约 40~50 秒完成识别）；`local` 保留为无网络/无 key fallback。`modelscope-studio` 调用器按 gradio_api 协议实现，但未在无 token 环境中实测创空间接口细节；若 API 名称/参数与创空间更新不一致，可按报错用环境变量覆盖或改用其它 provider。
+> 已移除 SiliconFlow 云端 ASR 实现（此前接入的 `FunAudioLLM/SenseVoiceSmall` 等模型接口在账户余额不足时统一返回 HTTP 402，且免费额度不稳定），统一使用本地 `faster-whisper`。`modelscope-studio` 调用器按 gradio_api 协议实现，但未在无 token 环境中实测创空间接口细节；若 API 名称/参数与创空间更新不一致，可按报错用环境变量覆盖。
 
 ## 运行
 
@@ -72,8 +71,10 @@ npm start          # 默认 http://127.0.0.1:8787
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install faster-whisper
-# 预下载模型（默认 small；直连 HF 不通时用 hf-mirror 或代理）
-HF_ENDPOINT=https://hf-mirror.com .venv/bin/python -c "from faster_whisper.utils import download_model; download_model('small', output_dir='data/models/small')"
+# 预下载模型（默认 small）：走 huggingface.co 官方源，有代理就设 HTTPS_PROXY（本机实测 ~17MB/s）
+HTTPS_PROXY=http://127.0.0.1:7890 .venv/bin/python -c "from faster_whisper.utils import download_model; download_model('small', output_dir='data/models/small')"
+# 无法访问 huggingface.co 且无可用代理时，改为直连国内镜像（不要给镜像套代理：实测只有 ~200KB/s，直连约 16MB/s）
+# HF_ENDPOINT=https://hf-mirror.com .venv/bin/python -c "from faster_whisper.utils import download_model; download_model('small', output_dir='data/models/small')"
 ASR_PYTHON="$PWD/.venv/bin/python" ASR_MODEL_DIR="$PWD/data/models" npm start
 ```
 
@@ -93,15 +94,9 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 | `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` | `http://127.0.0.1:7890` | 未设置 `PROXY` 时依次读取（同时识别小写形式），也支持逗号列表 |
 | `FFMPEG` | `ffmpeg` | ffmpeg 可执行文件 |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 从 `~/.omp/agent/models.yml` 的 `open-design` provider 读取 | OpenAI 兼容的 Chat Completions 接口（直连，不走代理）；用于 ASR 修正、字幕翻译、文稿、测验 |
-| `ASR_PROVIDER` | `local` | `siliconflow`（云端，推荐/远程默认）、`local`（本地 faster-whisper）或 `modelscope-studio`（创空间 gradio_api） |
+| `ASR_PROVIDER` | `local` | `local`（本地 faster-whisper）或 `modelscope-studio`（创空间 gradio_api） |
 | `ASR_PYTHON` | `python3`（Windows 为 `python`） | 运行 `lib/asr.py` / `lib/asr_modelscope.py` 的 Python 解释器 |
-| `ASR_MODEL` | `local` 为 `small`；`siliconflow` 为 `FunAudioLLM/SenseVoiceSmall` | `siliconflow` 填模型 ID（如 `FunAudioLLM/SenseVoiceSmall`，或返回分段的 `XingChenAGI/XingChenASR-V3.2-Ultra`）；`local` 填 `tiny`/`base`/`small`/`medium`/`large-v3` 或本地目录/HF repo id |
-| `SILICONFLOW_API_KEY` | 空 | `ASR_PROVIDER=siliconflow` 时必填；只写远程 env（chmod 600），不要提交仓库/README |
-| `SILICONFLOW_BASE_URL` | `https://api.siliconflow.cn/v1` | SiliconFlow API 基址（可指向兼容端点） |
-| `ASR_CHUNK_SEC` | `300` | SiliconFlow 音频切块时长（秒）；每块单独请求并加上精确偏移，规避 50MB/1h 限制并支持进度显示 |
-| `ASR_CONCURRENCY` | `2` | SiliconFlow 并发请求块数（1–4） |
-| `ASR_MAX_ATTEMPTS` | `3` | 单块请求最多尝试次数（429/5xx/网络错误退避重试） |
-| `ASR_API_TIMEOUT_MS` | `600000` | 单块 SiliconFlow 请求超时（毫秒） |
+| `ASR_MODEL` | `small` | `tiny`/`base`/`small`/`medium`/`large-v3` 或本地目录/HF repo id |
 | `ASR_LANG` | 空（自动检测） | 强制识别语言（如 `zh`、`en`）；`auto` 等同留空 |
 | `ASR_MODEL_DIR` | `<DATA_DIR>/models` | ASR 模型缓存/下载目录（systemd 下需可写） |
 | `ASR_COMPUTE_TYPE` | `int8` | CTranslate2 计算类型（CPU 用 `int8`） |
@@ -141,14 +136,15 @@ yt-dlp 每次调用（元数据/音轨）都会按候选顺序尝试；遇到 `S
 sudo mkdir -p /opt/ytstudy-asr
 sudo python3 -m venv /opt/ytstudy-asr/venv
 sudo /opt/ytstudy-asr/venv/bin/pip install faster-whisper
-# 预下载默认模型 small（约 480MB；支持多语言）。HF 直连不通时用 hf-mirror（或经代理）：
-HF_ENDPOINT=https://hf-mirror.com /opt/ytstudy-asr/venv/bin/python -c \
+# 预下载默认模型 small（约 480MB；支持多语言）：huggingface.co 走代理（服务器本机 Clash 端口 7890）
+HTTPS_PROXY=http://127.0.0.1:7890 /opt/ytstudy-asr/venv/bin/python -c \
   "from faster_whisper.utils import download_model; download_model('small', output_dir='/var/lib/ytstudy/models/small')"
 sudo chown -R youtube:youtube /var/lib/ytstudy
 # env: ASR_PYTHON=/opt/ytstudy-asr/venv/bin/python  ASR_MODEL=small  ASR_MODEL_DIR=/var/lib/ytstudy/models
 ```
 
-- 首次使用新模型时若本地缓存不存在，会从 Hugging Face 下载到 `ASR_MODEL_DIR`；建议部署时先预下载（运行时服务账号 `youtube` 在 `ProtectHome=true` 下无法访问用户目录缓存，模型必须放在 `DATA_DIR` 等可写目录）。
+- 首次使用新模型时若本地缓存不存在，会从 Hugging Face 下载到 `ASR_MODEL_DIR`；建议部署时先预下载（运行时服务账号 `youtube` 在 `ProtectHome=true` 下无法访问用户目录缓存，模型必须放在 `DATA_DIR` 等可写目录）。模型目录需符合 `<ASR_MODEL_DIR>/<模型名>/model.bin` 布局。
+- 模型下载链路：默认走 huggingface.co，需设置 `HTTPS_PROXY`（本机实测 ~17MB/s）；若只能用 `hf-mirror.com` 镜像，请**直连**（去掉代理，实测 ~16MB/s），不要「镜像 + 代理」叠加（实测仅 ~200KB/s 且易卡死）。模型只需下载一次，之后完全离线复用。
 - 模型大小/速度参考（16 核 CPU、int8）：`small` 适合日常 3~25 分钟视频；`medium` 更准但约慢 2~3 倍；内存建议预留 2GB 以上。
 - 模型选型与语言：`ASR_LANG` 留空自动检测；识别出的语言若为中文（`zh-*`）则跳过翻译，只做 LLM 修正；其他语言翻译成简体中文。
 
@@ -238,12 +234,11 @@ sudoedit /etc/ytstudy/youtube.env   # 填 ADMIN_PASSWORD_HASH、LLM_*、代理�
 # cookies：把浏览器导出的 cookies.txt 放到 /var/lib/ytstudy/cookies.txt（chown youtube:youtube，chmod 600）
 #  或写 YTDLP_COOKIES=/var/lib/ytstudy/cookies.txt；cookies.txt 已 gitignore，勿提交仓库
 # 若 bun 不在 PATH，写 YTDLP_JS_RUNTIME=bun:/opt/bun/bin/bun
-# 远程采用 SiliconFlow ASR 时在 env 中配置（key 只写 env，勿提交仓库）：
-#   ASR_PROVIDER=siliconflow
-#   SILICONFLOW_API_KEY=<你的 SiliconFlow API Key>
-#   SILICONFLOW_BASE_URL=https://api.siliconflow.cn/v1
-#   ASR_MODEL=FunAudioLLM/SenseVoiceSmall
-# 若改用本地离线 ASR：ASR_PROVIDER=local + 上方 venv/模型 + ASR_PYTHON/ASR_MODEL/ASR_MODEL_DIR
+# 本地离线 ASR（默认，无需任何 API key）：
+#   ASR_PROVIDER=local
+#   ASR_PYTHON=/opt/ytstudy-asr/venv/bin/python
+#   ASR_MODEL=small
+#   ASR_MODEL_DIR=/var/lib/ytstudy/models   # 模型目录需属于 DATA_DIR 下可写路径
 
 # 3. 安装并启动
 # 确认端口未被占用：ss -ltnp | grep :8787
@@ -269,11 +264,11 @@ curl -fsS --max-time 5 http://127.0.0.1:8787/healthz >/dev/null || sudo systemct
 
 ## 使用注意
 
-- 不再依赖 YouTube 字幕：任何有音轨的视频都可以通过 ASR 生成字幕（远程默认 SiliconFlow `FunAudioLLM/SenseVoiceSmall`；本地 `faster-whisper` 作为离线 fallback）；ASR 识别质量取决于模型与音质，`ASR_LLM_FIX=1` 会用 LLM 修正错字/标点但保持原语言，不会翻译。SenseVoiceSmall 只返回整段 `text` + `language`（没有 `segments`），管线按句切分并在块时长内按字符占比估算时间戳；其 `language` 字段（如 `English`/`Chinese`）用于判断是否需要由 LLM 翻译为简体中文。
+- 不再依赖 YouTube 字幕：任何有音轨的视频都可以通过本地 `faster-whisper` 生成带时间戳的字幕（离线免费，默认 `small`）；ASR 识别质量取决于模型与音质，`ASR_LLM_FIX=1` 会用 LLM 修正错字/标点但保持原语言，不会翻译；识别结果的语言用于判断是否需要由 LLM 翻译为简体中文。
 - 若任务报 YouTube 要求登录验证：说明 cookies 失效或缺失，请联系管理员在「Cookie 管理」页（`/cookies`）拖入新导出的 `cookies.txt` 更新（或直接覆盖 `$DATA_DIR/cookies.txt`），然后在任务页点「重试」即可，无需重启服务。
 - 若任务报 JS 挑战求解失败（`n challenge solving failed` / `No video formats found`）：确认已装 `yt-dlp-ejs`（`pip install yt-dlp-ejs`）且有可用 JS 运行时（`bun` / `deno`，或 node ≥23.5），启动日志的「音频源」一行会显示 cookies 与 JS 运行时状态。
 - 服务端顺序执行任务（一次一个），避免并发触发上游限流；生成期间刷新/重新打开页面会自动接着显示进度。
 - 任务列表/学习页可「停止」生成：运行中的任务会终止 yt-dlp/ffmpeg/Python ASR 子进程与 LLM 请求，状态变为「已取消」，可随时重试；删除运行中任务同样会先终止后台管线。
 - 服务重启时，正在运行的任务会标记为中断，可点「重试」重新生成。
-- 任务会在媒体目录生成 `audio-src.m4a`（或 webm/opus，最佳音轨）、`audio.wav`（16k mono）、`meta.json`；SiliconFlow 还会生成 `asr-chunk-*.mp3` 分块。重试会复用已下载的音轨，仅重跑识别阶段。预习文稿不再从原视频抽帧，不会生成 `video.mp4` / `frame-*.jpg`。
-- SiliconFlow ASR 失败时任务会保留已下载音频并显示错误（如 401/403 key 无效、429 限流重试耗尽、超限）；修正 env 后点「重试」即可，无需重新下载。
+- 任务会在媒体目录生成 `audio-src.m4a`（或 webm/opus，最佳音轨）、`audio.wav`（16k mono）、`meta.json`。重试会复用已下载的音轨，仅重跑识别阶段。预习文稿不再从原视频抽帧，不会生成 `video.mp4` / `frame-*.jpg`。
+- 本地 ASR 失败时任务会保留已下载音频并显示错误（如 `ASR_PYTHON` 未装 `faster-whisper`、模型目录不可写或模型文件缺失）；修正 env 后点「重试」即可，无需重新下载。
