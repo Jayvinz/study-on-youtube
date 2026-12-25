@@ -4,7 +4,7 @@
 
 - 通过 yt-dlp（cookies + JS 运行时）获取视频信息（标题、时长、章节、封面）与最佳音轨
 - 只下载最佳音轨（m4a 优先），**完全不下载视频文件**；ffmpeg 转成 16k 单声道音频
-- 语音识别（ASR）生成带时间戳的分段：可选本地 faster-whisper（CPU，离线 fallback）、SiliconFlow 云端 API（`XingChenAGI/XingChenGSR-V1.0`，远程部署默认）或 ModelScope 创空间（实验）
+- 语音识别（ASR）生成带时间戳的分段：可选本地 faster-whisper（CPU，离线 fallback）、SiliconFlow 云端 API（`FunAudioLLM/SenseVoiceSmall`，远程部署默认）或 ModelScope 创空间（实验）
 - LLM 修正识别错误/同音字/标点（可关闭），非中文内容再由 LLM 翻译为简体中文
 - 生成中文预习文稿（含章节、要点、术语、思考题，纯文字，不再从原视频截图）
 - 生成 6 道中文单选测验题及解析
@@ -51,7 +51,7 @@ ASR 有三种 provider（`ASR_PROVIDER`，代码默认 `local`；本仓库远程
 
 | Provider | 说明 | 需要的配置 |
 |---|---|---|
-| `siliconflow`（推荐；远程默认） | 调用 `POST {SILICONFLOW_BASE_URL}/audio/transcriptions`，模型默认 `XingChenAGI/XingChenGSR-V1.0`，`response_format=verbose_json` 返回带 `start/end/text/raw_text/refined_text` 的分段（实测英文语音的 `text` 为中文译文，`raw_text/refined_text` 为识别原文）。按 `ASR_CHUNK_SEC`（默认 300s）用 ffmpeg 切成 mp3 块后并发调用（默认 2 并发），偏移拼回绝对时间戳；429/5xx/网络错误指数退避重试（默认 3 次）。官方限制单请求 ≤ 50MB、≤ 1 小时 | `SILICONFLOW_API_KEY`（只放远程 env / 600 权限，勿提交仓库）；可选 `SILICONFLOW_BASE_URL`（默认 `https://api.siliconflow.cn/v1`）、`ASR_MODEL`、`ASR_CHUNK_SEC`、`ASR_CONCURRENCY`、`ASR_MAX_ATTEMPTS`、`ASR_API_TIMEOUT_MS` |
+| `siliconflow`（推荐；远程默认） | 调用 `POST {SILICONFLOW_BASE_URL}/audio/transcriptions`，模型默认 `FunAudioLLM/SenseVoiceSmall`（SiliconFlow 免费）。`response_format=verbose_json` 下 SenseVoiceSmall 只返回整段 `text` + `language`，没有 `segments`：管线会清理文本里的 emoji/事件标记、按句切分，并在块时长内按字符占比估算每句时间戳；若换用返回 `segments` 的模型（如 `XingChenAGI/XingChenASR-V3.2-Ultra`），则直接使用返回的 `start/end`（`raw_text/refined_text` 兼容旧字段）。注意 `XingChenAGI/XingChenGSR-V1.0` 已被 SiliconFlow 停用（HTTP 403 Model disabled），不要再用。按 `ASR_CHUNK_SEC`（默认 300s）用 ffmpeg 切成 mp3 块后并发调用（默认 2 并发），偏移拼回绝对时间戳；429/5xx/网络错误指数退避重试（默认 3 次）。官方限制单请求 ≤ 50MB、≤ 1 小时 | `SILICONFLOW_API_KEY`（只放远程 env / 600 权限，勿提交仓库）；可选 `SILICONFLOW_BASE_URL`（默认 `https://api.siliconflow.cn/v1`）、`ASR_MODEL`、`ASR_CHUNK_SEC`、`ASR_CONCURRENCY`、`ASR_MAX_ATTEMPTS`、`ASR_API_TIMEOUT_MS` |
 | `local`（离线 fallback） | 本机 CPU `faster-whisper` + CTranslate2 int8；支持多语言自动检测；模型缓存到 `ASR_MODEL_DIR`；无外网/无 key 时可用 | `ASR_PYTHON` 指向装有 `faster-whisper` 的 Python（venv 或 `python3`）、`ASR_MODEL`、可选 `ASR_LANG` |
 | `modelscope-studio`（预留/实验） | 调用 ModelScope 创空间 GLM-ASR-Nano-2512 的 `gradio_api`（上传音频 → ASR 文本 → SRT 生成接口拿时间戳）。需要创空间访问令牌；实现见 `lib/asr_modelscope.py`，API 名称自动发现，可用 `MODELSCOPE_ASR_API` / `MODELSCOPE_SRT_API` 覆盖 | `MODELSCOPE_API_TOKEN=ms-...`，可选 `MODELSCOPE_STUDIO_URL`、`MODELSCOPE_ASR_API`、`MODELSCOPE_SRT_API` |
 
@@ -95,7 +95,7 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 从 `~/.omp/agent/models.yml` 的 `open-design` provider 读取 | OpenAI 兼容的 Chat Completions 接口（直连，不走代理）；用于 ASR 修正、字幕翻译、文稿、测验 |
 | `ASR_PROVIDER` | `local` | `siliconflow`（云端，推荐/远程默认）、`local`（本地 faster-whisper）或 `modelscope-studio`（创空间 gradio_api） |
 | `ASR_PYTHON` | `python3`（Windows 为 `python`） | 运行 `lib/asr.py` / `lib/asr_modelscope.py` 的 Python 解释器 |
-| `ASR_MODEL` | `local` 为 `small`；`siliconflow` 为 `XingChenAGI/XingChenGSR-V1.0` | `siliconflow` 填模型 ID；`local` 填 `tiny`/`base`/`small`/`medium`/`large-v3` 或本地目录/HF repo id |
+| `ASR_MODEL` | `local` 为 `small`；`siliconflow` 为 `FunAudioLLM/SenseVoiceSmall` | `siliconflow` 填模型 ID（如 `FunAudioLLM/SenseVoiceSmall`，或返回分段的 `XingChenAGI/XingChenASR-V3.2-Ultra`）；`local` 填 `tiny`/`base`/`small`/`medium`/`large-v3` 或本地目录/HF repo id |
 | `SILICONFLOW_API_KEY` | 空 | `ASR_PROVIDER=siliconflow` 时必填；只写远程 env（chmod 600），不要提交仓库/README |
 | `SILICONFLOW_BASE_URL` | `https://api.siliconflow.cn/v1` | SiliconFlow API 基址（可指向兼容端点） |
 | `ASR_CHUNK_SEC` | `300` | SiliconFlow 音频切块时长（秒）；每块单独请求并加上精确偏移，规避 50MB/1h 限制并支持进度显示 |
@@ -242,7 +242,7 @@ sudoedit /etc/ytstudy/youtube.env   # 填 ADMIN_PASSWORD_HASH、LLM_*、代理�
 #   ASR_PROVIDER=siliconflow
 #   SILICONFLOW_API_KEY=<你的 SiliconFlow API Key>
 #   SILICONFLOW_BASE_URL=https://api.siliconflow.cn/v1
-#   ASR_MODEL=XingChenAGI/XingChenGSR-V1.0
+#   ASR_MODEL=FunAudioLLM/SenseVoiceSmall
 # 若改用本地离线 ASR：ASR_PROVIDER=local + 上方 venv/模型 + ASR_PYTHON/ASR_MODEL/ASR_MODEL_DIR
 
 # 3. 安装并启动
@@ -269,7 +269,7 @@ curl -fsS --max-time 5 http://127.0.0.1:8787/healthz >/dev/null || sudo systemct
 
 ## 使用注意
 
-- 不再依赖 YouTube 字幕：任何有音轨的视频都可以通过 ASR 生成字幕（远程默认 SiliconFlow `XingChenAGI/XingChenGSR-V1.0`；本地 `faster-whisper` 作为离线 fallback）；ASR 识别质量取决于模型与音质，`ASR_LLM_FIX=1` 会用 LLM 修正错字/标点但保持原语言，不会翻译。SiliconFlow 的 `verbose_json` 分段 `text` 常已是中文译文（`raw_text/refined_text` 保留原文），此时跳过 LLM 翻译；若返回非中文则仍由 LLM 翻译为简体中文。
+- 不再依赖 YouTube 字幕：任何有音轨的视频都可以通过 ASR 生成字幕（远程默认 SiliconFlow `FunAudioLLM/SenseVoiceSmall`；本地 `faster-whisper` 作为离线 fallback）；ASR 识别质量取决于模型与音质，`ASR_LLM_FIX=1` 会用 LLM 修正错字/标点但保持原语言，不会翻译。SenseVoiceSmall 只返回整段 `text` + `language`（没有 `segments`），管线按句切分并在块时长内按字符占比估算时间戳；其 `language` 字段（如 `English`/`Chinese`）用于判断是否需要由 LLM 翻译为简体中文。
 - 若任务报 YouTube 要求登录验证：说明 cookies 失效或缺失，请联系管理员在「Cookie 管理」页（`/cookies`）拖入新导出的 `cookies.txt` 更新（或直接覆盖 `$DATA_DIR/cookies.txt`），然后在任务页点「重试」即可，无需重启服务。
 - 若任务报 JS 挑战求解失败（`n challenge solving failed` / `No video formats found`）：确认已装 `yt-dlp-ejs`（`pip install yt-dlp-ejs`）且有可用 JS 运行时（`bun` / `deno`，或 node ≥23.5），启动日志的「音频源」一行会显示 cookies 与 JS 运行时状态。
 - 服务端顺序执行任务（一次一个），避免并发触发上游限流；生成期间刷新/重新打开页面会自动接着显示进度。
