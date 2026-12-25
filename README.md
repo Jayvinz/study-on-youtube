@@ -2,26 +2,48 @@
 
 个人 YouTube 精学站点：输入视频链接后自动在服务端完成
 
-- 获取视频信息与章节（失败时用最少信息继续）
-- 通过 yt-dlp 下载视频（默认 360p 上限，可配 `VIDEO_MAX_HEIGHT`；仅用于抽音频与 640 宽抽帧），ffmpeg 抽出 16k 单声道音频
+- 通过 yt-dlp（cookies + JS 运行时）获取视频信息（标题、时长、章节、封面）与最佳音轨
+- 只下载最佳音轨（m4a 优先），**完全不下载视频文件**；ffmpeg 转成 16k 单声道音频
 - 语音识别（ASR）生成带时间戳的分段：可选本地 faster-whisper（CPU，离线 fallback）、SiliconFlow 云端 API（`XingChenAGI/XingChenGSR-V1.0`，远程部署默认）或 ModelScope 创空间（实验）
 - LLM 修正识别错误/同音字/标点（可关闭），非中文内容再由 LLM 翻译为简体中文
-- 按预习文稿章节抽帧
-- 生成带图中文预习文稿（含要点、术语、思考题）
+- 生成中文预习文稿（含章节、要点、术语、思考题，纯文字，不再从原视频截图）
 - 生成 6 道中文单选测验题及解析
 
-不再依赖 YouTube 自带字幕，也不再强依赖单个 Clash 节点。学习页内嵌 YouTube IFrame Player 播放器做播放/跳转，字幕、文稿、抽帧全部来自服务端管线；笔记支持 Markdown 实时预览并自动保存，可插入当前时间戳；支持宽屏/全屏切换；运行中的任务可随时停止（取消）或删除。首页任务列表支持分页（默认每页 20 条，`page`/`limit` 参数）与收藏（每张卡片 ☆/★，学习页标题处也可切换），顶部「★ 收藏的精读」（`/?fav=1`）可单独分页查看收藏任务；收藏状态保存在 SQLite（旧库自动迁移加列，不丢已有数据）。
+不依赖 YouTube 自带字幕；预习文稿不配图，因此管线不需要下载视频文件。学习页内嵌 YouTube IFrame Player 播放器做播放/跳转，字幕与文稿全部来自服务端管线；笔记支持 Markdown 实时预览并自动保存，可插入当前时间戳；支持宽屏/全屏切换；运行中的任务可随时停止（取消）或删除。首页任务列表支持分页（默认每页 20 条，`page`/`limit` 参数）与收藏（每张卡片 ☆/★，学习页标题处也可切换），顶部「★ 收藏的精读」（`/?fav=1`）可单独分页查看收藏任务；收藏状态保存在 SQLite（旧库自动迁移加列，不丢已有数据）。
 
 ## 字幕管线（ASR）
 
 ```
-yt-dlp 元数据/章节（可选） + 视频（≤VIDEO_MAX_HEIGHT）
-  → ffmpeg 抽取 16kHz mono WAV
+yt-dlp 元数据/章节/封面（cookies 登录态 + JS 运行时解 n-challenge）
+  → yt-dlp 只下载最佳音轨 audio-src.m4a（不下载视频）
+  → ffmpeg 转成 16kHz mono WAV
   → ASR provider（siliconflow / local / modelscope-studio）得到带时间戳分段
   → LLM 修正（ASR_LLM_FIX=1，批次校验失败/异常时保留识别原文）
   → 非中文内容 LLM 翻译为简体中文（中文内容跳过翻译）
-  → 预习文稿 → 抽帧 → 测验
+  → 中文预习文稿（纯文字） → 测验
 ```
+
+### 音频源说明（yt-dlp + cookies + JS 运行时）
+
+yt-dlp 解析与下载 YouTube 需要同时满足三件事，缺一不可：
+
+1. **cookies（登录态）**：绕过 YouTube 的 `Sign in to confirm you're not a bot` 校验。把浏览器导出的 Netscape 格式 `cookies.txt` 放到 `$DATA_DIR/cookies.txt`（默认 `./data/cookies.txt`），或设置 `YTDLP_COOKIES=/path/to/cookies.txt`。文件不存在时不会传 `--cookies`，此时很容易触发 bot-check。
+2. **JS 运行时**：yt-dlp 求解 YouTube 的 n-challenge 需要 JS 运行时，推荐 `bun` 或 `deno`（node 需 ≥23.5，node 22 的权限模型会拦截求解脚本）。启动日志会打印检测结果，也可用 `YTDLP_JS_RUNTIME` 显式指定（如 `bun` 或 `node:C:/path/node.exe`）。
+3. **yt-dlp-ejs 求解脚本**：pip 安装的 yt-dlp 需额外装 `pip install yt-dlp-ejs`，否则日志提示 `JS Challenge Providers: ... unavailable` / `n challenge solving failed`。
+
+cookies 从哪里来：安装浏览器扩展（如 **Get cookies.txt LOCALLY**），在已登录 YouTube 的标签页导出 Netscape 格式 `cookies.txt`，复制到 `$DATA_DIR/cookies.txt` 即可（已在 `.gitignore`）。cookies 会过期，失效后重新导出再重试即可，不用重启服务。不再需要 `SNAPANY_API_KEY` / iiilab / 代理中转下载。
+
+### Cookie 管理页（`/cookies`）
+
+不想登录服务器改文件时，管理员可以在网页上直接更新 cookies：
+
+- 顶栏「Cookie 管理」进入 `/cookies`（启用管理员密码时需先登录，未登录会跳 `/login?next=/cookies`）。
+- 页面展示当前 cookies 状态：是否已上传、更新时间、文件大小、YouTube cookie 条数、是否含登录态；不展示任何 cookie 值。
+- **拖拽更新**：把导出的 `cookies.txt` 拖到虚线框（或点击选择文件）→ 前端预检（Netscape 格式、youtube.com 条数、是否含 `SID`/`LOGIN_INFO` 等登录态）→ 点「上传并更新」→ 后端二次校验后原子写入 `$DATA_DIR/cookies.txt`（权限 600，先写临时文件再 rename），立即生效，无需重启服务。
+- 页面内附完整更新指引：安装扩展 → 登录 YouTube → 导出 Netscape 格式 → 拖入上传 → 回任务页重试。
+- 接口：`GET /api/cookies`（状态）、`POST /api/cookies`（`{ "content": "<cookies.txt 文本>" }`，校验失败返回 400 及原因）。两者都在登录保护范围内，未登录返回 401。
+
+任务因 cookies 过期失败时，学习页的错误提示会写明「请联系管理员在『Cookie 管理』页面更新 cookies」，并提供「前往 Cookie 管理 →」链接与「重试」按钮。
 
 `transcript_source` 会记录实际路径：`asr`、`asr+llm`、`asr+translated`、`asr+llm+translated`。ASR / 修正 / 翻译阶段均贯穿 `AbortSignal`，取消任务会终止对应 Python/ffmpeg 子进程、进行中的 ASR HTTP 请求与 LLM 请求。
 
@@ -41,7 +63,9 @@ ASR 有三种 provider（`ASR_PROVIDER`，代码默认 `local`；本仓库远程
 npm start          # 默认 http://127.0.0.1:8787
 ```
 
-依赖：Node.js ≥ 22（使用内置 `node:sqlite`）、`ffmpeg`、`bin/yt-dlp`（Windows 为 `bin/yt-dlp.exe`）、Python 3 + `faster-whisper`（本地 ASR，装在 venv 中）。零 npm 依赖。
+依赖：Node.js ≥ 22（使用内置 `node:sqlite`）、`ffmpeg`、`yt-dlp`（并安装 `yt-dlp-ejs`：`pip install yt-dlp-ejs`）、`bun`（或 `deno`）作为 JS 运行时、Python 3 + `faster-whisper`（本地 ASR，装在 venv 中）。零 npm 依赖（无需 `npm install`）。
+
+运行前把导出的 `cookies.txt` 放到 `data/cookies.txt`（见「音频源说明」）。
 
 本地运行示例（Linux/macOS）：
 
@@ -62,11 +86,11 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 | `HOST` | `127.0.0.1` | 监听地址。非回环地址且未配置管理员密码时服务会拒绝启动（除非 `ALLOW_INSECURE_NO_AUTH=1`） |
 | `PORT` | `8787` | 监听端口 |
 | `DATA_DIR` | `./data` | SQLite 数据库与媒体文件目录 |
-| `PROXY` | 见下方优先级 | 传给 yt-dlp 的代理；支持逗号分隔多个候选按序故障切换（仅在 bot-check/连接/网络错误时切换，**下载缓慢不会自动切换**）；显式置空字符串则强制直连。默认指向本机 mihomo/Clash mixed-port `http://127.0.0.1:7890` |
-| `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` | `http://127.0.0.1:7890` | 未设置 `PROXY` 时依次读取（同时识别小写形式），作为 yt-dlp `--proxy`（也支持逗号列表） |
-| `YTDLP` | `bin/yt-dlp.exe`（Windows）/ `bin/yt-dlp` | yt-dlp 可执行文件 |
-| `YTDLP_COOKIES` | `<DATA_DIR>/cookies.txt`（文件存在才传） | Netscape 格式 cookies 文件；显式置空则禁用；没有文件时不会传 `--cookies` |
-| `VIDEO_MAX_HEIGHT` | `360` | yt-dlp 下载清晰度上限；视频文件只用于抽音频（ASR）和抽帧，前端播放走 YouTube iframe。抽帧固定缩放到 640 宽输出 640×360，因此 360p 源与 1080p 源的抽帧尺寸相同，而体积/下载耗时约为 1/10~1/15。格式优先 `bestvideo[height<=N][vcodec^=avc1]+bestaudio[ext=m4a]`，无 avc1 回退 `bestvideo[height<=N]+bestaudio`，该分辨率无视频流时回退 `bestvideo+bestaudio/best`（最高可用流）。需要更小可继续调低到 `240` / `144`（抽帧会被放大变模糊）；下限 144 |
+| `YTDLP` | 仓库 `bin/yt-dlp(.exe)`，不存在则用 PATH 中的 `yt-dlp` | yt-dlp 可执行文件 |
+| `YTDLP_COOKIES` | `<DATA_DIR>/cookies.txt`（文件存在才传） | Netscape 格式 cookies 文件；显式置空则禁用 cookies；文件不存在时不会传 `--cookies` |
+| `YTDLP_JS_RUNTIME` | 自动探测 `bun` → `deno` → `node`(≥23.5) | 传给 yt-dlp `--js-runtimes` 的 JS 运行时；格式 `bun` / `deno` / `node` 或 `name:path`。未检测到且未配置时不传该参数，n-challenge 求解会失败 |
+| `PROXY` | 见下方优先级 | yt-dlp 使用的代理；支持逗号分隔多个候选按序故障切换（bot-check/网络错误时切换）；显式置空字符串则强制直连。默认指向本机 mihomo/Clash mixed-port `http://127.0.0.1:7890` |
+| `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` | `http://127.0.0.1:7890` | 未设置 `PROXY` 时依次读取（同时识别小写形式），也支持逗号列表 |
 | `FFMPEG` | `ffmpeg` | ffmpeg 可执行文件 |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 从 `~/.omp/agent/models.yml` 的 `open-design` provider 读取 | OpenAI 兼容的 Chat Completions 接口（直连，不走代理）；用于 ASR 修正、字幕翻译、文稿、测验 |
 | `ASR_PROVIDER` | `local` | `siliconflow`（云端，推荐/远程默认）、`local`（本地 faster-whisper）或 `modelscope-studio`（创空间 gradio_api） |
@@ -95,7 +119,7 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 
 ### 代理配置
 
-应用本身只让外部工具（yt-dlp）走代理，代理值通过 `--proxy` 显式传给 yt-dlp：
+应用通过 `--proxy` 把代理显式传给 yt-dlp：
 
 ```bash
 # 方式一：标准环境变量
@@ -109,24 +133,7 @@ PROXY=http://127.0.0.1:7890,http://127.0.0.1:7897 npm start
 
 未配置任何代理变量时保留历史默认 `http://127.0.0.1:7890`。注意：只要设置了 `PROXY`（即使是空值）就会覆盖 `HTTPS_PROXY` 等变量；需要走代理时不要同时写 `PROXY=`。LLM 请求由 Node 内置 `fetch` 直连发出，不支持代理；如 LLM 也在受限网络内，请让 `LLM_BASE_URL` 指向可达地址。启动日志会打印实际生效的代理候选（URL 中的凭据以 `***` 脱敏）。
 
-yt-dlp 每次调用（元数据/视频）都会按候选顺序尝试；遇到 `Sign in to confirm you're not a bot`、`LOGIN_REQUIRED`、连接被重置/拒绝、超时、代理隧道失败等可重试错误时，自动切换到下一个候选并重新执行，同时在日志打印脱敏失败原因。非代理类错误（如视频不存在）不会无谓重试。
-
-### Cookies（防 403 / 减少节点风控）
-
-有 cookies 时，普通节点也能通过 YouTube 校验，降低对单一节点的依赖：
-
-1. 在已登录 YouTube 的浏览器中用扩展（如 “Get cookies.txt LOCALLY”）导出 **Netscape 格式** `cookies.txt`。
-2. 放到 `$DATA_DIR/cookies.txt`（默认；例如远程 `/var/lib/ytstudy/cookies.txt`），或设置 `YTDLP_COOKIES=/path/to/cookies.txt`。
-3. 权限收紧：`chmod 600`，文件属主与运行用户一致（systemd 下 `chown youtube:youtube`）。`cookies.txt` 已在 `.gitignore`，不要提交。
-
-应用只在 cookies 文件真实存在时传 `--cookies <path>`；文件不存在则明确不传（不会报错）。`YTDLP_COOKIES=`（显式置空）可禁用 cookies。cookies 会过期，失效后重新导出并重启任务即可。
-
-### 代理与 YouTube 节点选择
-
-ytstudy 默认只依赖本机 mihomo/Clash 的 mixed-port `http://127.0.0.1:7890`，不单开 listener 或专用分组；yt-dlp 请求经 mihomo 现有规则转发（YouTube 规则指向 `良心云` 组）。
-
-- 若当前 `良心云` 选中节点被 YouTube 判定需要登录（`Sign in to confirm you're not a bot`），在 mihomo 面板/API 里把 `良心云` 切到实测可用的节点（或加 `cookies.txt`），或通过 `PROXY` 候选列表指向其他端口；多个入口可用时再配逗号列表。
-- 不建议在远程 mihomo 配置里保留额外的 listener/专用分组：会复制同一个上游节点选择，增加维护点；直接用 `127.0.0.1:7890` + 正确节点即可。
+yt-dlp 每次调用（元数据/音轨）都会按候选顺序尝试；遇到 `Sign in to confirm you're not a bot`、`LOGIN_REQUIRED`、连接被重置/拒绝、超时、代理隧道失败等可重试错误时，自动切换到下一个候选并重新执行。非代理类错误不会无谓重试。
 
 ### 模型下载与 ASR 依赖安装（Linux）
 
@@ -187,7 +194,7 @@ server {
 
 `GET /healthz`（免登录，供 systemd/监控探活）：
 
-- 检查进程存活（能响应即端口在监听）、SQLite（`SELECT 1`）、媒体目录可写、`YTDLP` 可执行（`--version`）、`FFMPEG` 可执行（`-version`，结果缓存 60 秒）。ASR 外部 API / Python 依赖与模型不在此探测，任务执行时会明确报错。
+- 检查进程存活（能响应即端口在监听）、SQLite（`SELECT 1`）、媒体目录可写、`YTDLP` 可执行（`--version`）、`FFMPEG` 可执行（`-version`，结果缓存 60 秒）。ASR 外部 API / Python 依赖与模型、cookies 有效性不在此探测，任务执行时会明确报错。
 - 全部正常返回 `200`，任一失败返回 `503`；JSON 含 `ok`、`uptimeSec`、`checks`、`proxy.configured`、`auth.enabled`、`queue`（运行中/排队数量）。不返回密码、代理地址等敏感信息。
 
 ```bash
@@ -202,13 +209,16 @@ curl -fsS http://127.0.0.1:8787/healthz
 # 1. 安装程序与依赖（示例路径 /opt/youtube，数据 /var/lib/ytstudy）
 sudo useradd --system --home /var/lib/ytstudy --shell /usr/sbin/nologin youtube
 sudo mkdir -p /opt/youtube /var/lib/ytstudy /etc/ytstudy
-sudo rsync -a --exclude data --exclude node_modules --exclude cookies.txt --exclude .venv ./ /opt/youtube/
+sudo rsync -a --exclude data --exclude node_modules --exclude .venv ./ /opt/youtube/
 sudo chown -R root:root /opt/youtube
 sudo chown -R youtube:youtube /var/lib/ytstudy
-# Linux 版 yt-dlp（仓库只带 Windows 版 bin/yt-dlp.exe，Linux 需自行下载）
+sudo apt install -y ffmpeg   # 或使用发行版已有 /usr/bin/ffmpeg
+# yt-dlp + 求解脚本 + JS 运行时（n-challenge 必须；bun 最省事）
 sudo curl -L -o /opt/youtube/bin/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux
 sudo chmod 755 /opt/youtube/bin/yt-dlp
-sudo apt install -y ffmpeg   # 或使用发行版已有 /usr/bin/ffmpeg
+# 若用 pip 版 yt-dlp，还需 pip install yt-dlp-ejs 并确保 yt-dlp 在 PATH 中
+sudo curl -fsSL https://bun.sh/install | env BUN_INSTALL=/opt/bun bash   # 或 apt/dpkg 安装 deno
+# 在 /etc/ytstudy/youtube.env 里写 YTDLP_JS_RUNTIME=bun:/opt/bun/bin/bun（bun 不在 PATH 时）
 # node 不能位于 /home 下（unit 带 ProtectHome=true，nvm 安装的 /home/<user>/.nvm/... 在服务命名空间内不可见）
 # 例如：sudo install -m 755 "$(which node)" /usr/local/bin/node 并让 ExecStart 指向 /usr/local/bin/node
 # （有 LLM 配置需要读 ~/.omp 时可在 env 里显式写 LLM_*，unit 带 ProtectHome=true）
@@ -225,6 +235,9 @@ sudo chown -R youtube:youtube /var/lib/ytstudy
 sudo cp deploy/youtube.env.example /etc/ytstudy/youtube.env
 sudo chmod 600 /etc/ytstudy/youtube.env
 sudoedit /etc/ytstudy/youtube.env   # 填 ADMIN_PASSWORD_HASH、LLM_*、代理等；局域网访问把 HOST 改为 0.0.0.0
+# cookies：把浏览器导出的 cookies.txt 放到 /var/lib/ytstudy/cookies.txt（chown youtube:youtube，chmod 600）
+#  或写 YTDLP_COOKIES=/var/lib/ytstudy/cookies.txt；cookies.txt 已 gitignore，勿提交仓库
+# 若 bun 不在 PATH，写 YTDLP_JS_RUNTIME=bun:/opt/bun/bin/bun
 # 远程采用 SiliconFlow ASR 时在 env 中配置（key 只写 env，勿提交仓库）：
 #   ASR_PROVIDER=siliconflow
 #   SILICONFLOW_API_KEY=<你的 SiliconFlow API Key>
@@ -257,9 +270,10 @@ curl -fsS --max-time 5 http://127.0.0.1:8787/healthz >/dev/null || sudo systemct
 ## 使用注意
 
 - 不再依赖 YouTube 字幕：任何有音轨的视频都可以通过 ASR 生成字幕（远程默认 SiliconFlow `XingChenAGI/XingChenGSR-V1.0`；本地 `faster-whisper` 作为离线 fallback）；ASR 识别质量取决于模型与音质，`ASR_LLM_FIX=1` 会用 LLM 修正错字/标点但保持原语言，不会翻译。SiliconFlow 的 `verbose_json` 分段 `text` 常已是中文译文（`raw_text/refined_text` 保留原文），此时跳过 LLM 翻译；若返回非中文则仍由 LLM 翻译为简体中文。
-- 若 YouTube 判定节点需要登录验证：优先配置 cookies（`$DATA_DIR/cookies.txt` 或 `YTDLP_COOKIES`），或使用多代理候选（`PROXY=proxyA,proxyB`）与独立媒体出口（见上文 mihomo listener）；仍失败时任务会报错并保留视频/字幕进度，可点「重试」。
-- 服务端顺序执行任务（一次一个），避免并发触发 YouTube 风控；生成期间刷新/重新打开页面会自动接着显示进度。
+- 若任务报 YouTube 要求登录验证：说明 cookies 失效或缺失，请联系管理员在「Cookie 管理」页（`/cookies`）拖入新导出的 `cookies.txt` 更新（或直接覆盖 `$DATA_DIR/cookies.txt`），然后在任务页点「重试」即可，无需重启服务。
+- 若任务报 JS 挑战求解失败（`n challenge solving failed` / `No video formats found`）：确认已装 `yt-dlp-ejs`（`pip install yt-dlp-ejs`）且有可用 JS 运行时（`bun` / `deno`，或 node ≥23.5），启动日志的「音频源」一行会显示 cookies 与 JS 运行时状态。
+- 服务端顺序执行任务（一次一个），避免并发触发上游限流；生成期间刷新/重新打开页面会自动接着显示进度。
 - 任务列表/学习页可「停止」生成：运行中的任务会终止 yt-dlp/ffmpeg/Python ASR 子进程与 LLM 请求，状态变为「已取消」，可随时重试；删除运行中任务同样会先终止后台管线。
 - 服务重启时，正在运行的任务会标记为中断，可点「重试」重新生成。
-- 任务会在媒体目录生成 `video.mp4`（≤`VIDEO_MAX_HEIGHT`，默认 360p，仅用于抽音频与抽帧）、`audio.wav`（16k mono）、`meta.json`；SiliconFlow 还会生成 `asr-chunk-*.mp3` 分块。重试会复用已下载视频，仅重跑音频/识别阶段。
-- SiliconFlow ASR 失败时任务会保留已下载视频并显示错误（如 401/403 key 无效、429 限流重试耗尽、超限）；修正 env 后点「重试」即可，无需重新下载。
+- 任务会在媒体目录生成 `audio-src.m4a`（或 webm/opus，最佳音轨）、`audio.wav`（16k mono）、`meta.json`；SiliconFlow 还会生成 `asr-chunk-*.mp3` 分块。重试会复用已下载的音轨，仅重跑识别阶段。预习文稿不再从原视频抽帧，不会生成 `video.mp4` / `frame-*.jpg`。
+- SiliconFlow ASR 失败时任务会保留已下载音频并显示错误（如 401/403 key 无效、429 限流重试耗尽、超限）；修正 env 后点「重试」即可，无需重新下载。

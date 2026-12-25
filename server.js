@@ -7,6 +7,7 @@ import { config } from './lib/config.js';
 import * as db from './lib/db.js';
 import { enqueue, cancelTask, queueStatus } from './lib/pipeline.js';
 import { verifyPassword, parseCookies, SessionStore, LoginLimiter } from './lib/auth.js';
+import { analyzeCookies, readCookieStatus, writeCookieFile } from './lib/cookies.js';
 
 const PUBLIC_DIR = path.join(import.meta.dirname, 'public');
 const SESSION_COOKIE = 'yt_session';
@@ -257,6 +258,35 @@ const server = http.createServer(async (req, res) => {
       return serveFile(req, res, path.join(PUBLIC_DIR, 'login.html'));
     }
 
+    // ── Cookie 管理（管理员更新 YouTube cookies.txt）──
+    if (pathname === '/cookies' && (req.method === 'GET' || req.method === 'HEAD')) {
+      return serveFile(req, res, path.join(PUBLIC_DIR, 'cookies.html'));
+    }
+
+    if (pathname === '/api/cookies' && req.method === 'GET') {
+      return sendJson(res, 200, readCookieStatus(config.cookieFile));
+    }
+
+    if (pathname === '/api/cookies' && req.method === 'POST') {
+      let body;
+      try { body = await readBody(req); } catch (e) { return sendJson(res, 400, { error: e.message }); }
+      const content = typeof body.content === 'string' ? body.content : '';
+      if (!content.trim()) return sendJson(res, 400, { error: 'cookies 内容为空，请选择导出的 cookies.txt 文件' });
+      const parsed = analyzeCookies(content);
+      if (!parsed.ok) return sendJson(res, 400, { error: parsed.error });
+      try {
+        writeCookieFile(config.cookieFile, content);
+      } catch (e) {
+        return sendJson(res, 500, { error: `写入 cookies 文件失败：${String(e?.message || e)}` });
+      }
+      console.log(`[cookies] 已由管理员更新 cookies 文件（youtube=${parsed.youtube} 条，登录态=${parsed.hasLogin ? '是' : '否'}）`);
+      return sendJson(res, 200, {
+        ok: true,
+        ...readCookieStatus(config.cookieFile),
+        saved: { total: parsed.total, youtube: parsed.youtube, hasLogin: parsed.hasLogin },
+      });
+    }
+
     // ── API ──
     if (pathname === '/api/tasks' && req.method === 'GET') {
       const favorite = ['1', 'true'].includes(String(url.searchParams.get('favorite') || '').toLowerCase());
@@ -401,7 +431,8 @@ server.listen(config.port, config.host, () => {
       ? `ModelScope Studio (${config.asr.model})`
       : `本地 ASR (${config.asr.model}${config.asr.lang ? `, lang=${config.asr.lang}` : ', 自动检测语言'})`;
   console.log(`字幕管线: ${asrDesc} (provider=${config.asr.provider}) + LLM 修正${config.asr.llmFix ? '开' : '关'}`);
-  console.log(`Cookies: ${config.cookieFile && fs.existsSync(config.cookieFile) ? '已启用' : '未配置（可设置 YTDLP_COOKIES）'}`);
+  const cookieReady = config.cookieFile && fs.existsSync(config.cookieFile);
+  console.log(`音频源: yt-dlp 最佳音轨（cookies: ${cookieReady ? '已加载' : '未配置'}，JS 运行时: ${config.jsRuntime || '未检测到'}）`);
   console.log(`登录保护: ${config.auth.enabled ? '已启用' : '未启用（仅适合本机使用）'}`);
   if (!config.auth.enabled && !isLoopbackHost(config.host)) {
     console.warn('[security] 警告：ALLOW_INSECURE_NO_AUTH=1 已启用，无密码监听非本机地址，请勿暴露到公网');

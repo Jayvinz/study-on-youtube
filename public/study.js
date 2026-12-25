@@ -536,7 +536,9 @@ async function init(id) {
       el.pct.textContent = '';
       el.bar.style.width = '0%';
       el.error.hidden = false;
-      el.error.innerHTML = `<span>${esc(task.status === 'cancelled' ? '任务已取消' : (task.error || '生成失败'))}</span><button class="primary" id="retry-btn" type="button">重试</button>`;
+      const errText = task.status === 'cancelled' ? '任务已取消' : (task.error || '生成失败');
+      const cookieIssue = task.status === 'error' && /Cookie 管理|cookies? 可能已过期|Login required|Sign in to confirm|not a bot/i.test(`${task.error || ''} ${task.stage || ''}`);
+      el.error.innerHTML = `<span>${esc(errText)}${cookieIssue ? ' <a class="inline-link" href="/cookies">前往 Cookie 管理 →</a>' : ''}</span><button class="primary" id="retry-btn" type="button">重试</button>`;
       document.getElementById('retry-btn').onclick = async () => {
         const btn = document.getElementById('retry-btn');
         btn.disabled = true;

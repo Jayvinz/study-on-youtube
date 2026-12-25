@@ -532,6 +532,68 @@ button.primary:disabled { opacity: .6; cursor: default; }
 .markdown-body hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
 .markdown-body del { color: var(--muted); }
 
+/* ── Cookie 管理 ── */
+.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.topbar-right .auth-slot { margin-left: 0; }
+.nav-link {
+  font-size: 13px;
+  color: var(--muted);
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  white-space: nowrap;
+}
+.nav-link:hover { color: var(--accent); border-color: var(--accent); }
+.cookie-page { max-width: 920px; }
+.cookie-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 16px 18px;
+  margin-bottom: 14px;
+}
+.cookie-card h2 { margin: 0 0 10px; font-size: 16px; }
+.cookie-status { font-size: 13px; display: grid; gap: 6px; }
+.cookie-status .kv { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.cookie-status .k { color: var(--muted); min-width: 96px; }
+.cookie-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.cookie-badge.ok { background: var(--ok-soft); color: var(--ok); }
+.cookie-badge.warn { background: var(--warn-soft); color: var(--warn); }
+.cookie-badge.err { background: var(--err-soft); color: var(--err); }
+.cookie-mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; word-break: break-all; }
+.dropzone {
+  border: 2px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 26px 16px;
+  text-align: center;
+  cursor: pointer;
+  background: var(--bg);
+  transition: border-color .15s, background .15s;
+}
+.dropzone:hover, .dropzone:focus { border-color: var(--accent); outline: none; }
+.dropzone.dragover { border-color: var(--accent); background: var(--accent-soft); }
+.dropzone-title { font-weight: 600; margin-bottom: 4px; }
+.dropzone-sub { color: var(--muted); font-size: 12px; }
+.file-preview { margin-top: 10px; font-size: 13px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.cookie-actions { display: flex; align-items: center; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+.cookie-actions .error-text { margin-top: 0; min-height: 0; }
+.ok-text { color: var(--ok); font-size: 13px; }
+.cookie-steps { margin: 0 0 12px; padding-left: 20px; display: grid; gap: 8px; font-size: 13px; }
+.cookie-page code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.cookie-notes { font-size: 12px; color: var(--muted); }
+.cookie-notes p { margin: 0 0 4px; color: var(--text); font-weight: 600; }
+.cookie-notes ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.inline-link { color: var(--accent); text-decoration: underline; }
+
 @media (max-width: 960px) {
   .player-foot { flex-wrap: wrap; }
   .notes-body { grid-template-columns: 1fr; }
