@@ -105,9 +105,10 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 | `ASR_LANG` | 空（自动检测） | 强制识别语言（如 `zh`、`en`）；`auto` 等同留空 |
 | `ASR_MODEL_DIR` | `<DATA_DIR>/models` | ASR 模型缓存/下载目录（systemd 下需可写） |
 | `ASR_COMPUTE_TYPE` | `int8` | CTranslate2 计算类型（CPU 用 `int8`） |
-| `ASR_THREADS` | `0`（自动） | 识别线程数 |
+| `ASR_THREADS` | `0`（自动） | 识别线程数；16 核 CPU 上实测 `small`/`int8` 取 `8` 比默认（约 4 线程）快约 25%，取 12/16 反而更慢 |
 | `ASR_LLM_FIX` | `1` | 是否用 LLM 修正 ASR 识别错误；`0` 关闭 |
 | `ASR_LLM_BATCH` | `20` | 每批送 LLM 修正的字幕段数 |
+| `LLM_CONCURRENCY` | `2` | LLM 修正/翻译的并发批次数（1–4）；结果按批序拼接，过高可能触发接口限流 |
 | `MODELSCOPE_API_TOKEN` | 空 | `ASR_PROVIDER=modelscope-studio` 时必填；仅通过子进程环境传递，不写日志/不进命令行 |
 | `MODELSCOPE_STUDIO_URL` | `https://gswyhq-glm-asr-nano-2512.api-inference.modelscope.net` | 创空间 gradio_api 基址 |
 | `MODELSCOPE_ASR_API` / `MODELSCOPE_SRT_API` | 空（自动发现） | 覆盖创空间 ASR / SRT 生成 API 名称 |
@@ -200,6 +201,20 @@ server {
 
 ```bash
 curl -fsS http://127.0.0.1:8787/healthz
+```
+
+## 任务重试与耗时排查（运维）
+
+- 服务日志会为每个阶段打印耗时，任务结束汇总：`[pipeline] <id> 阶段「语音识别」完成，耗时 173.2s`、`[pipeline] <id> 完成，总耗时 573.8s：获取视频信息 17.4s | 下载音频 0.0s | 提取音频 1.8s | 语音识别 173.2s | 修正字幕 195.1s | 翻译字幕为中文 144.1s | 生成预习文稿 20.2s | 生成测验题 22.0s`（`journalctl -u youtube.service` 查看）。
+- 命令行重试任务（带阶段/进度时间戳日志）：`deploy/retry-task.mjs`。远程操作请用 `systemd-run` 启动，避免 SSH 断线导致重试进程被杀（被杀后任务会卡在 `running`）：
+
+```bash
+sudo systemd-run --unit=ytstudy-retry --collect \
+  --property=StandardOutput=append:/tmp/ytstudy-retry.log \
+  --property=StandardError=append:/tmp/ytstudy-retry.log \
+  /usr/local/bin/node --env-file=/etc/ytstudy/youtube.env \
+  /opt/youtube/deploy/retry-task.mjs <taskId>
+tail -f /tmp/ytstudy-retry.log
 ```
 
 ## Linux systemd 部署

@@ -7,6 +7,6 @@
   "scripts": {
     "start": "node server.js",
     "hash-password": "node lib/auth.js",
-    "check": "node --check server.js && node --check lib/config.js && node --check lib/auth.js && node --check lib/cookies.js && node --check lib/db.js && node --check lib/llm.js && node --check lib/pipeline.js && node --check public/common.js && node --check public/home.js && node --check public/study.js && node --check public/markdown.js && node --check public/login.js && node --check public/cookies.js"
+    "check": "node --check server.js && node --check lib/config.js && node --check lib/auth.js && node --check lib/cookies.js && node --check lib/db.js && node --check lib/llm.js && node --check lib/pipeline.js && node --check public/common.js && node --check public/home.js && node --check public/study.js && node --check public/markdown.js && node --check public/login.js && node --check public/cookies.js && node --check deploy/retry-task.mjs"
   }
 }
