@@ -10,6 +10,7 @@ let syncTimer = null;
 let activeSegs = null;
 let activeSegEls = null;
 let activeIdx = -1;
+let segMode = 'both'; // 字幕显示：zh（中文）| en（英文原文）| both（中英对照，默认）
 let pendingSeek = null;
 let ytApiPromise = null;
 
@@ -277,6 +278,15 @@ async function init(id) {
     });
   }
 
+  // 字幕显示文本：按当前语言模式取中文 / 英文原文 / 中英对照
+  function segCaption(seg) {
+    const zh = String(seg.text || '').trim();
+    const orig = String(seg.orig || '').trim();
+    if (segMode === 'en') return orig || zh;
+    if (segMode === 'both' && orig) return `${zh}\n${orig}`;
+    return zh;
+  }
+
   function captionAt(t) {
     const segs = activeSegs;
     if (!segs || !segs.length) return '';
@@ -289,7 +299,7 @@ async function init(id) {
     }
     for (let i = idx; i >= 0; i--) {
       const s = segs[i];
-      if (Number(s.start) <= t && t <= Number(s.end)) return String(s.text || '').trim();
+      if (Number(s.start) <= t && t <= Number(s.end)) return segCaption(s);
     }
     return '';
   }
@@ -459,6 +469,32 @@ async function init(id) {
     container.querySelectorAll('[data-seek]').forEach((b) => b.addEventListener('click', () => seekTo(Number(b.dataset.seek))));
   }
 
+  const SEG_MODES = [['zh', '中文'], ['en', '英文'], ['both', '中英']];
+
+  function transcriptHasOrig(transcript) {
+    return !!transcript && Array.isArray(transcript.segments) && transcript.segments.some((s) => s && typeof s.orig === 'string' && s.orig.trim());
+  }
+
+  function renderSegList(list, transcript) {
+    const hasOrig = transcriptHasOrig(transcript);
+    // 未保存原文（中文原声或旧任务）时：英文模式回退中文，中英只显示中文
+    const mode = segMode === 'en' && !hasOrig ? 'zh' : segMode;
+    activeSegs = transcript.segments;
+    list.innerHTML = transcript.segments.map((s, i) => {
+      const zh = esc(s.text || '');
+      const orig = typeof s.orig === 'string' ? s.orig.trim() : '';
+      let textHtml;
+      if (mode === 'en') textHtml = esc(orig || s.text || '');
+      else if (mode === 'both' && orig) textHtml = `<span class="seg-zh">${zh}</span><span class="seg-en">${esc(orig)}</span>`;
+      else textHtml = zh;
+      return `<button class="seg" type="button" data-i="${i}" data-start="${s.start}"><span class="seg-time">${fmt(s.start)}</span><span class="seg-text">${textHtml}</span></button>`;
+    }).join('');
+    activeSegEls = Array.from(list.querySelectorAll('.seg'));
+    activeIdx = -1;
+    activeSegEls.forEach((node) => node.addEventListener('click', () => seekTo(Number(node.dataset.start))));
+    syncTime();
+  }
+
   function renderTranscript(container, transcript) {
     const srcLabel = {
       asr: '本地语音识别',
@@ -469,13 +505,31 @@ async function init(id) {
       human: '人工字幕',
       auto: '自动字幕',
     }[transcript.source] || '字幕';
-    container.innerHTML = `<div class="transcript-note">字幕来源：${srcLabel}（${esc(transcript.lang)}）· 点击任意一句跳转到对应位置</div>
-      <div class="transcript-list">${transcript.segments.map((s, i) => `<button class="seg" type="button" data-i="${i}" data-start="${s.start}"><span class="seg-time">${fmt(s.start)}</span><span class="seg-text">${esc(s.text)}</span></button>`).join('')}</div>`;
-    activeSegs = transcript.segments;
-    activeSegEls = Array.from(container.querySelectorAll('.seg'));
-    activeIdx = -1;
-    activeSegEls.forEach((node) => node.addEventListener('click', () => seekTo(Number(node.dataset.start))));
-    syncTime();
+    const hasOrig = transcriptHasOrig(transcript);
+    if (!hasOrig && segMode === 'en') segMode = 'zh';
+    const modesHtml = SEG_MODES.map(([m, label]) => {
+      const disabled = m === 'en' && !hasOrig;
+      return `<button type="button" class="seg-mode${m === segMode ? ' active' : ''}" data-mode="${m}" aria-pressed="${m === segMode}"${disabled ? ' disabled title="该任务没有原文（原声为中文或为旧任务）"' : ''}>${label}</button>`;
+    }).join('');
+    container.innerHTML = `<div class="transcript-note">
+        <span class="transcript-source">字幕来源：${srcLabel}（${esc(transcript.lang)}）· 点击任意一句跳转到对应位置</span>
+        <span class="seg-modes" role="group" aria-label="字幕语言">${modesHtml}</span>
+      </div>
+      <div class="transcript-list"></div>`;
+    const list = container.querySelector('.transcript-list');
+    renderSegList(list, transcript);
+    container.querySelectorAll('.seg-mode').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.disabled || segMode === btn.dataset.mode) return;
+        segMode = btn.dataset.mode;
+        container.querySelectorAll('.seg-mode').forEach((b) => {
+          const on = b.dataset.mode === segMode;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-pressed', String(on));
+        });
+        renderSegList(list, transcript);
+      });
+    });
   }
 
   function renderQuiz(container, quiz) {

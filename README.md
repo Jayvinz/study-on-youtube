@@ -47,6 +47,11 @@ cookies 从哪里来：安装浏览器扩展（如 **Get cookies.txt LOCALLY**�
 
 `transcript_source` 会记录实际路径：`asr`、`asr+llm`、`asr+translated`、`asr+llm+translated`。ASR / 修正 / 翻译阶段均贯穿 `AbortSignal`，取消任务会终止对应 Python/ffmpeg 子进程、进行中的 ASR HTTP 请求与 LLM 请求。
 
+### 字幕语言切换（中文 / 英文 / 中英）
+
+- 学习页「字幕」Tab 右上角有三档切换：**中文**、**英文**、**中英**（默认「中英」）；播放器字幕浮层同步按当前档位显示（中英模式中文在上、英文在下）。
+- 非中文原声的视频在翻译阶段会同时保存每段的 `orig`（LLM 修正后的原文）与 `text`（简体中文译文）：字幕数据形如 `{ start, end, text, orig }`。原声为中文的视频没有 `orig`，旧任务（此功能之前生成）也没有 `orig`：此时「英文」按钮置灰禁用，中英模式只显示中文，不影响阅读。旧任务在学习页点「重试」重新生成即可带上英文原文（复用已下载音轨，无需重新下载）。
+
 ASR provider（`ASR_PROVIDER`，默认 `local`）：
 
 | Provider | 说明 | 需要的配置 |
