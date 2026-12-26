@@ -76,6 +76,7 @@ type Server struct {
 	mgr       *pipeline.Manager
 	sessions  *auth.SessionStore
 	limiter   *auth.LoginLimiter
+	creds     *auth.Credentials
 	startTime time.Time
 
 	execMu    sync.Mutex
@@ -103,18 +104,32 @@ func (w *respWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
-// New 创建 HTTP 服务。
-func New(cfg *config.Config, st *store.Store, mgr *pipeline.Manager) *Server {
+// New 创建 HTTP 服务，并加载（首次启动时写入）管理员凭据。
+func New(cfg *config.Config, st *store.Store, mgr *pipeline.Manager) (*Server, error) {
+	creds, err := auth.LoadCredentials(st, cfg.Auth)
+	if err != nil {
+		return nil, err
+	}
 	return &Server{
 		cfg:       cfg,
 		store:     st,
 		mgr:       mgr,
 		sessions:  auth.NewSessionStore(sessionTTL),
 		limiter:   auth.NewLoginLimiter(5, 15*time.Minute, 15*time.Minute),
+		creds:     creds,
 		startTime: time.Now(),
 		execCache: make(map[string]execCacheEntry),
-	}
+	}, nil
 }
+
+// AuthEnabled 报告是否启用登录保护（ALLOW_INSECURE_NO_AUTH=1 时关闭）。
+func (s *Server) AuthEnabled() bool { return !s.cfg.AllowInsecureNoAuth }
+
+// SetupRequired 报告是否仍需完成首次账号密码设置。
+func (s *Server) SetupRequired() bool { return s.AuthEnabled() && s.creds.NeedsSetup() }
+
+// Username 返回当前管理员账号。
+func (s *Server) Username() string { return s.creds.Username() }
 
 // ── 通用工具 ──
 
@@ -337,7 +352,8 @@ type healthPayload struct {
 		Configured bool `json:"configured"`
 	} `json:"proxy"`
 	Auth struct {
-		Enabled bool `json:"enabled"`
+		Enabled       bool `json:"enabled"`
+		SetupRequired bool `json:"setupRequired"`
 	} `json:"auth"`
 	Queue pipeline.QueueStatus `json:"queue"`
 }
@@ -387,7 +403,8 @@ func (s *Server) healthPayload() healthPayload {
 	p.OK = p.Checks.DB.OK && p.Checks.MediaDir.OK && p.Checks.YTDLP.OK && p.Checks.FFmpeg.OK
 	p.UptimeSec = int64(math.Round(time.Since(s.startTime).Seconds()))
 	p.Proxy.Configured = len(s.cfg.Proxies) > 0
-	p.Auth.Enabled = s.cfg.Auth.Enabled
+	p.Auth.Enabled = s.AuthEnabled()
+	p.Auth.SetupRequired = s.SetupRequired()
 	p.Queue = s.mgr.QueueStatus()
 	return p
 }
@@ -406,6 +423,9 @@ func isPublicRoute(pathname, method string) bool {
 		return true
 	}
 	if pathname == "/api/login" && method == http.MethodPost {
+		return true
+	}
+	if pathname == "/api/setup" && method == http.MethodPost {
 		return true
 	}
 	if pathname == "/api/logout" && method == http.MethodPost {
@@ -441,10 +461,16 @@ func (s *Server) route(rw *respWriter, r *http.Request) {
 	s.applySecurityHeaders(rw, r)
 
 	sess := s.getSession(r)
-	authed := !s.cfg.Auth.Enabled || sess != nil
+	authEnabled := s.AuthEnabled()
+	setupRequired := authEnabled && s.creds.NeedsSetup()
+	authed := !authEnabled || (sess != nil && !setupRequired)
 	if !authed && !isPublicRoute(pathname, method) {
+		msg := "未登录"
+		if authEnabled && setupRequired && sess != nil {
+			msg = "请先完成初始账号密码设置"
+		}
 		if strings.HasPrefix(pathname, "/api/") || strings.HasPrefix(pathname, "/media/") {
-			jsonError(rw, 401, "未登录")
+			jsonError(rw, 401, msg)
 			return
 		}
 		if read {
@@ -460,7 +486,7 @@ func (s *Server) route(rw *respWriter, r *http.Request) {
 			rw.WriteHeader(302)
 			return
 		}
-		jsonError(rw, 401, "未登录")
+		jsonError(rw, 401, msg)
 		return
 	}
 
@@ -477,11 +503,25 @@ func (s *Server) route(rw *respWriter, r *http.Request) {
 
 	// ── 登录 / 会话 ──
 	if pathname == "/api/session" && method == http.MethodGet {
-		writeJSON(rw, 200, map[string]any{"authEnabled": s.cfg.Auth.Enabled, "authed": authed}, nil)
+		out := map[string]any{"authEnabled": authEnabled, "authed": authed}
+		if authEnabled {
+			out["setupRequired"] = setupRequired
+			if setupRequired && sess != nil {
+				out["setupPending"] = true
+			}
+			if authed {
+				out["username"] = s.creds.Username()
+			}
+		}
+		writeJSON(rw, 200, out, nil)
 		return
 	}
 	if pathname == "/api/login" && method == http.MethodPost {
 		s.handleLogin(rw, r)
+		return
+	}
+	if pathname == "/api/setup" && method == http.MethodPost {
+		s.handleSetup(rw, r)
 		return
 	}
 	if pathname == "/api/logout" && method == http.MethodPost {
@@ -492,7 +532,7 @@ func (s *Server) route(rw *respWriter, r *http.Request) {
 		return
 	}
 	if (pathname == "/login" || pathname == "/login.html") && read {
-		if !s.cfg.Auth.Enabled || sess != nil {
+		if authed {
 			rw.Header().Set("Location", "/")
 			rw.WriteHeader(302)
 			return
@@ -773,8 +813,8 @@ func urlQueryEscape(s string) string {
 }
 
 func (s *Server) handleLogin(rw *respWriter, r *http.Request) {
-	if !s.cfg.Auth.Enabled {
-		jsonError(rw, 400, "未启用管理员密码，无需登录")
+	if !s.AuthEnabled() {
+		jsonError(rw, 400, "未启用登录保护，无需登录")
 		return
 	}
 	ip := s.clientIP(r)
@@ -789,22 +829,60 @@ func (s *Server) handleLogin(rw *respWriter, r *http.Request) {
 		jsonError(rw, 400, err.Error())
 		return
 	}
-	password, _ := body["password"].(string)
-	if password == "" || !auth.VerifyPassword(password, s.cfg.Auth.Hash) {
+	username := strings.TrimSpace(jsString(body["username"]))
+	password := jsString(body["password"])
+	if username == "" || password == "" || !s.creds.Verify(username, password) {
 		s.limiter.Fail(ip)
 		after := s.limiter.Check(ip)
 		if after.Locked {
 			rw.Header().Set("Retry-After", strconv.FormatInt(after.RetryAfterSec, 10))
-			jsonError(rw, 429, "密码错误次数过多，已暂时锁定，请稍后再试")
+			jsonError(rw, 429, "账号或密码错误次数过多，已暂时锁定，请稍后再试")
 			return
 		}
-		jsonError(rw, 401, "密码错误")
+		jsonError(rw, 401, "账号或密码错误")
 		return
 	}
 	s.limiter.Succeed(ip)
 	token := s.sessions.Create()
 	rw.Header().Set("Set-Cookie", fmt.Sprintf("%s=%s; Max-Age=%d; %s", sessionCookie, token, int64(sessionTTL/time.Second), s.cookieAttrs(r)))
-	writeJSON(rw, 200, map[string]any{"ok": true}, nil)
+	writeJSON(rw, 200, map[string]any{"ok": true, "needsSetup": s.creds.NeedsSetup()}, nil)
+}
+
+func (s *Server) handleSetup(rw *respWriter, r *http.Request) {
+	if !s.AuthEnabled() {
+		jsonError(rw, 400, "未启用登录保护，无需设置")
+		return
+	}
+	token := auth.ParseCookies(r.Header.Get("Cookie"))[sessionCookie]
+	if token == "" || s.sessions.Get(token) == nil {
+		jsonError(rw, 401, "请先登录")
+		return
+	}
+	if !s.creds.NeedsSetup() {
+		jsonError(rw, 409, auth.ErrAlreadyInitialized.Error())
+		return
+	}
+	body, err := readBody(r)
+	if err != nil {
+		jsonError(rw, 400, err.Error())
+		return
+	}
+	if err := s.creds.Setup(jsString(body["username"]), jsString(body["password"])); err != nil {
+		var ve *auth.ValidationError
+		switch {
+		case errors.As(err, &ve):
+			jsonError(rw, 400, err.Error())
+		case errors.Is(err, auth.ErrAlreadyInitialized):
+			jsonError(rw, 409, err.Error())
+		default:
+			jsonError(rw, 500, err.Error())
+		}
+		return
+	}
+	// 完成初始设置后，使其他旧会话失效（保留当前会话）
+	s.sessions.DestroyAllExcept(token)
+	log.Printf("[auth] 管理员账号已初始化：%s", s.creds.Username())
+	writeJSON(rw, 200, map[string]any{"ok": true, "username": s.creds.Username()}, nil)
 }
 
 func (s *Server) handleCookiesPost(rw *respWriter, r *http.Request) {

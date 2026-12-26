@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -115,5 +116,144 @@ func TestLoginLimiter(t *testing.T) {
 	l.Succeed("1.2.3.4")
 	if c := l.Check("1.2.3.4"); c.Locked {
 		t.Fatal("成功后应解除限制")
+	}
+}
+
+type memSettings struct {
+	data map[string]string
+	fail bool
+}
+
+func newMemSettings() *memSettings { return &memSettings{data: map[string]string{}} }
+
+func (m *memSettings) GetSetting(key string) (string, bool, error) {
+	v, ok := m.data[key]
+	return v, ok, nil
+}
+
+func (m *memSettings) SetSettings(kv map[string]string) error {
+	if m.fail {
+		return errString("disk full")
+	}
+	for k, v := range kv {
+		m.data[k] = v
+	}
+	return nil
+}
+
+type errString string
+
+func (e errString) Error() string { return string(e) }
+
+func TestCredentialsDefaultSetupFlow(t *testing.T) {
+	st := newMemSettings()
+	c, err := LoadCredentials(st, Resolved{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Username() != "admin" || !c.NeedsSetup() {
+		t.Fatalf("首次启动应为默认账号 admin 且待设置: user=%q setup=%v", c.Username(), c.NeedsSetup())
+	}
+	if !c.Verify("admin", "123abc") || c.Verify("admin", "wrong") || c.Verify("root", "123abc") {
+		t.Fatal("默认凭据校验不对")
+	}
+
+	// 非法设置输入
+	if err := c.Setup("a", "newpass123"); err == nil {
+		t.Fatal("过短账号应拒绝")
+	}
+	if err := c.Setup("a b", "newpass123"); err == nil {
+		t.Fatal("含空白账号应拒绝")
+	}
+	if err := c.Setup("ab", "short"); err == nil {
+		t.Fatal("过短密码应拒绝")
+	}
+	if err := c.Setup("ab", "123abc"); err == nil {
+		t.Fatal("默认密码不能作为新密码")
+	}
+	var ve *ValidationError
+	if err := c.Setup("ab", "123abc"); !errors.As(err, &ve) {
+		t.Fatalf("校验错误应为 ValidationError: %v", err)
+	}
+
+	// 存储失败时不改变内存状态
+	st.fail = true
+	if err := c.Setup("teacher", "newpass123"); err == nil {
+		t.Fatal("存储失败应返回错误")
+	}
+	if c.Username() != "admin" || !c.NeedsSetup() || !c.Verify("admin", "123abc") {
+		t.Fatal("存储失败后内存凭据不应变化")
+	}
+	st.fail = false
+
+	if err := c.Setup("teacher", "newpass123"); err != nil {
+		t.Fatalf("合法设置失败: %v", err)
+	}
+	if c.NeedsSetup() || c.Username() != "teacher" {
+		t.Fatalf("设置后状态不对: user=%q setup=%v", c.Username(), c.NeedsSetup())
+	}
+	if !c.Verify("teacher", "newpass123") || c.Verify("admin", "123abc") {
+		t.Fatal("设置后应只接受新凭据")
+	}
+	if err := c.Setup("other", "otherpass"); !errors.Is(err, ErrAlreadyInitialized) {
+		t.Fatalf("重复设置应返回 ErrAlreadyInitialized: %v", err)
+	}
+
+	// 重新加载（模拟重启）应保留新凭据且不再要求设置
+	c2, err := LoadCredentials(st, Resolved{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c2.NeedsSetup() || c2.Username() != "teacher" || !c2.Verify("teacher", "newpass123") {
+		t.Fatalf("重启后凭据未持久化: user=%q setup=%v", c2.Username(), c2.NeedsSetup())
+	}
+	// 已完成设置后，环境变量不再覆盖已保存凭据
+	envHash, _ := HashPassword("envpass")
+	c3, err := LoadCredentials(st, Resolved{Enabled: true, Hash: envHash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c3.Verify("teacher", "newpass123") || c3.Verify("admin", "envpass") {
+		t.Fatal("已保存凭据应优先于环境变量")
+	}
+}
+
+func TestCredentialsEnvSeed(t *testing.T) {
+	hash, err := HashPassword("envpass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := LoadCredentials(newMemSettings(), Resolved{Enabled: true, Hash: hash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.NeedsSetup() {
+		t.Fatal("环境变量显式配置密码时应视为已完成设置")
+	}
+	if c.Username() != "admin" || !c.Verify("admin", "envpass") {
+		t.Fatal("环境变量初始凭据不对")
+	}
+}
+
+func TestCredentialsStoredHashInvalid(t *testing.T) {
+	st := newMemSettings()
+	st.data[SettingUsername] = "admin"
+	st.data[SettingPasswordHash] = "not-a-hash"
+	st.data[SettingInitialized] = "1"
+	if _, err := LoadCredentials(st, Resolved{}); err == nil {
+		t.Fatal("存储的非法哈希应报错")
+	}
+}
+
+func TestSessionStoreDestroyAllExcept(t *testing.T) {
+	s := &SessionStore{ttlMs: 60_000, sessions: map[string]int64{}}
+	a := s.Create()
+	b := s.Create()
+	s.DestroyAllExcept(a)
+	if s.Get(a) == nil {
+		t.Fatal("保留的会话不应被销毁")
+	}
+	if s.Get(b) != nil {
+		t.Fatal("其他会话应被销毁")
 	}
 }

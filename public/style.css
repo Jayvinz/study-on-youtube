@@ -447,6 +447,7 @@ button.primary:disabled { opacity: .6; cursor: default; }
   display: grid;
   gap: 12px;
 }
+.login-card[hidden] { display: none; }
 .login-card h1 { margin: 0; font-size: 20px; }
 .login-tip { margin: 0; color: var(--muted); font-size: 13px; }
 .login-card input {

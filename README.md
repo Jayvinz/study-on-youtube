@@ -37,7 +37,7 @@ cookies 从哪里来：安装浏览器扩展（如 **Get cookies.txt LOCALLY**�
 
 不想登录服务器改文件时，管理员可以在网页上直接更新 cookies：
 
-- 顶栏「Cookie 管理」进入 `/cookies`（启用管理员密码时需先登录，未登录会跳 `/login?next=/cookies`）。
+- 顶栏「Cookie 管理」进入 `/cookies`（登录保护默认开启，未登录会跳 `/login?next=/cookies`）。
 - 页面展示当前 cookies 状态：是否已上传、更新时间、文件大小、YouTube cookie 条数、是否含登录态；不展示任何 cookie 值。
 - **拖拽更新**：把导出的 `cookies.txt` 拖到虚线框（或点击选择文件）→ 前端预检（Netscape 格式、youtube.com 条数、是否含 `SID`/`LOGIN_INFO` 等登录态）→ 点「上传并更新」→ 后端二次校验后原子写入 `$DATA_DIR/cookies.txt`（权限 600，先写临时文件再 rename），立即生效，无需重启服务。
 - 页面内附完整更新指引：安装扩展 → 登录 YouTube → 导出 Netscape 格式 → 拖入上传 → 回任务页重试。
@@ -69,10 +69,13 @@ ASR provider（`ASR_PROVIDER`，默认 `siliconflow`：云端分片识别，失�
 ```bash
 go build -o ytstudy .              # Windows 生成 ytstudy.exe
 ./ytstudy                          # 默认 http://127.0.0.1:8787
-./ytstudy hash-password '你的密码'  # 生成 ADMIN_PASSWORD_HASH
+./ytstudy reset-auth               # 清除已保存的管理员账号密码（下次启动恢复初始凭据）
+./ytstudy hash-password '你的密码'  # 生成 ADMIN_PASSWORD_HASH（可选，用于 env 指定初始密码）
 ./ytstudy retry-task <taskId>      # 命令行重试任务（运维用）
 go test ./...                      # 运行测试
 ```
+
+首次启动后登录：默认账号 `admin`、默认密码 `123abc`；首次登录会自动进入一次性的「设置账号和密码」步骤，保存后默认密码立即失效，之后使用新账号密码登录（凭据以 scrypt 哈希保存在 SQLite `settings` 表）。
 
 交叉编译到 Linux 服务器（纯 Go、无 CGO）：
 
@@ -88,10 +91,10 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .
 
 | 路径 | 说明 |
 |---|---|
-| `main.go` | 入口与子命令（serve / hash-password / retry-task）、启动日志、重启恢复、优雅退出 |
+| `main.go` | 入口与子命令（serve / hash-password / reset-auth / retry-task）、启动日志、重启恢复、优雅退出 |
 | `internal/config` | 环境变量解析（代理优先级、LLM 配置回退、JS 运行时探测、ASR 配置） |
-| `internal/store` | SQLite 持久化（与旧库表结构兼容，自动补 `favorite` 列） |
-| `internal/auth` | scrypt 密码哈希（兼容旧 `scrypt$salt$hash`）、内存会话、登录限流 |
+| `internal/store` | SQLite 持久化（任务表与旧库兼容，自动补 `favorite` 列；`settings` 表保存管理员凭据） |
+| `internal/auth` | scrypt 密码哈希（兼容旧 `scrypt$salt$hash`）、管理员凭据与首次设置、内存会话、登录限流 |
 | `internal/cookies` | Netscape cookies 解析校验与原子写入 |
 | `internal/llm` | OpenAI 兼容 Chat Completions 客户端（直连、重试、宽松 JSON 解析） |
 | `internal/pipeline` | 任务队列、yt-dlp/ffmpeg 子进程、ASR provider、LLM 修正/翻译、预习文稿与测验 |
@@ -119,7 +122,7 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
-| `HOST` | `127.0.0.1` | 监听地址。非回环地址且未配置管理员密码时服务会拒绝启动（除非 `ALLOW_INSECURE_NO_AUTH=1`） |
+| `HOST` | `127.0.0.1` | 监听地址。登录保护默认开启，可直接监听 `0.0.0.0` 供局域网访问（首次登录后请立即完成账号密码设置） |
 | `PORT` | `8787` | 监听端口 |
 | `DATA_DIR` | `./data` | SQLite 数据库与媒体文件目录 |
 | `YTDLP` | 仓库 `bin/yt-dlp(.exe)`，不存在则用 PATH 中的 `yt-dlp` | yt-dlp 可执行文件 |
@@ -150,11 +153,11 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 | `MODELSCOPE_API_TOKEN` | 空 | `ASR_PROVIDER=modelscope-studio` 时必填；仅通过子进程环境传递，不写日志/不进命令行 |
 | `MODELSCOPE_STUDIO_URL` | `https://gswyhq-glm-asr-nano-2512.api-inference.modelscope.net` | 创空间 gradio_api 基址 |
 | `MODELSCOPE_ASR_API` / `MODELSCOPE_SRT_API` | 空（自动发现） | 覆盖创空间 ASR / SRT 生成 API 名称 |
-| `ADMIN_PASSWORD_HASH` | 空 | 管理员密码 scrypt 哈希（推荐）。`./ytstudy hash-password '你的密码'` 生成，形如 `scrypt$<salt>$<hash>`（与旧版 Node 生成的哈希完全兼容） |
-| `ADMIN_PASSWORD` | 空 | 管理员密码明文环境变量（启动时在内存中哈希，不写盘；仅作临时/兼容方式） |
+| `ADMIN_PASSWORD_HASH` | 空 | 可选。仅在数据库尚无管理员凭据时作为**初始密码**（scrypt 哈希，`./ytstudy hash-password '你的密码'` 生成，兼容旧版 Node 哈希）并跳过首次设置；完成网页设置后以数据库凭据为准，此变量不再生效 |
+| `ADMIN_PASSWORD` | 空 | 可选。同上，明文初始密码（启动时哈希写入数据库，不保留明文）；仅在尚无管理员凭据时生效 |
 | `COOKIE_SECURE` | `0` | 设为 `1` 时登录 Cookie 加 `Secure`（HTTPS 反向代理场景） |
 | `TRUST_PROXY` | `0` | 设为 `1` 时信任 `X-Forwarded-For` / `X-Forwarded-Proto`（仅可信反向代理后使用） |
-| `ALLOW_INSECURE_NO_AUTH` | `0` | 显式允许“无密码 + 非本机监听”，不推荐 |
+| `ALLOW_INSECURE_NO_AUTH` | `0` | 设为 `1` 时完全关闭登录保护（免登录），仅用于本机调试，不推荐 |
 
 ### 代理配置
 
@@ -194,18 +197,23 @@ sudo chown -R youtube:youtube /var/lib/ytstudy
 
 ## 管理员密码与安全
 
-- **启用方式**：设置 `ADMIN_PASSWORD_HASH` 或 `ADMIN_PASSWORD` 后启用登录页 `/login`。推荐哈希：
+- **默认账号密码**：首次启动且数据库尚无管理员凭据时，自动生成默认账号 `admin`、默认密码 `123abc`（scrypt 哈希存入 SQLite `settings` 表）。
+- **首次登录一次性设置**：使用默认凭据登录成功后，会话处于“待设置”状态，除设置接口外无法访问任何页面/API；登录页会切换为「首次使用：设置账号和密码」表单，要求设置新账号（2–32 个字符，不含空白）和新密码（6–128 个字符，且不能仍为 `123abc`）。保存成功后新凭据写入数据库、默认凭据立即失效，并注销其他旧会话；后续登录直接使用新账号密码，不再出现设置步骤。
+- **可选 env 初始密码**：如希望在首次启动前通过环境变量指定初始密码，可设置 `ADMIN_PASSWORD_HASH`（推荐）或 `ADMIN_PASSWORD`：
 
   ```bash
   ./ytstudy hash-password '你的强密码'
   # 输出 scrypt$... 写入 ADMIN_PASSWORD_HASH
   ```
 
-- **未配置密码时**：默认 `HOST=127.0.0.1`，仅本机可访问，所有页面和接口保持原有的免登录体验；启动日志会明确提示“登录保护: 未启用”。若把 `HOST` 改为非回环地址（如 `0.0.0.0`）而未配置密码，服务**拒绝启动**，除非显式设置 `ALLOW_INSECURE_NO_AUTH=1`。
-- **密码存储**：支持 `ADMIN_PASSWORD_HASH`（scrypt 加盐哈希，校验用 `timingSafeEqual`）；明文 `ADMIN_PASSWORD` 仅在进程内存中哈希，不落盘。
+  该密码仅在数据库尚无管理员凭据时作为初始凭据写入并**跳过首次设置**；一旦网页端保存过凭据，后续以数据库为准，环境变量不再覆盖。已有旧库（无 `settings` 表记录）升级时同样按此规则处理。
+- **忘记密码 / 重置**：在服务器上执行 `/opt/youtube/ytstudy reset-auth`（会读取 `DATA_DIR`，需与服务相同的环境变量），清除已保存凭据；重启服务后恢复初始凭据（默认 `admin` / `123abc`，或环境变量指定的初始密码），首次登录重新走设置流程。也可删除数据库 `settings` 表中 `admin_%` 相关行达到同样效果。
+- **关闭登录保护**：仅本机调试时可设 `ALLOW_INSECURE_NO_AUTH=1` 完全免登录；启动日志会提示“登录保护: 未启用”，监听非回环地址时还会输出安全警告。
+- **密码存储**：账号与 scrypt 哈希保存在 SQLite `settings` 表；`ADMIN_PASSWORD` 明文只在首次启动写库前短暂存在于环境变量。校验使用常量时间比较 + scrypt。
 - **会话**：登录成功后下发 `yt_session` 随机令牌 Cookie（`HttpOnly; SameSite=Lax; Path=/`，`COOKIE_SECURE=1` 或 HTTPS 请求时自动加 `Secure`）；会话保存在内存，默认 7 天，重启后需重新登录。退出登录 `/api/logout` 销毁会话。
-- **登录限流**：同一来源 IP 连续 5 次密码错误锁定 15 分钟（返回 429 + `Retry-After`）。反向代理后请设置 `TRUST_PROXY=1` 才能按真实客户端 IP 计数。
-- **鉴权范围**：启用密码后，除 `/login`、`/login.js`、`/style.css`、`/common.js`、`/api/session`、`/api/login`、`/api/logout`、`/healthz` 外，所有页面、`/api/*` 写接口与 `/media/*` 均需登录；未登录 API 返回 401，页面跳转 `/login`。
+- **登录限流**：同一来源 IP 连续 5 次账号或密码错误锁定 15 分钟（返回 429 + `Retry-After`）。反向代理后请设置 `TRUST_PROXY=1` 才能按真实客户端 IP 计数。
+- **鉴权范围**：登录保护开启时，除 `/login`、`/login.js`、`/style.css`、`/common.js`、`/api/session`、`/api/login`、`/api/setup`（需先登录的待设置会话）、`/api/logout`、`/healthz` 外，所有页面、`/api/*` 写接口与 `/media/*` 均需登录；未登录 API 返回 401，页面跳转 `/login?next=...`。
+- **相关接口**：`POST /api/login` 请求体 `{"username":"...","password":"..."}`，返回 `{"ok":true,"needsSetup":bool}`；`POST /api/setup`（需待设置会话的 Cookie）请求体 `{"username":"新账号","password":"新密码"}`；`GET /api/session` 返回 `authEnabled`、`authed`、`setupRequired`，待设置会话额外返回 `setupPending:true`，已登录后返回 `username`。
 - **安全响应头**：`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy`、`Permissions-Policy`、CSP（放行 YouTube IFrame 所需域名）、HTTPS 下 `Strict-Transport-Security`。
 - **路径与敏感文件**：静态服务仅允许 `public/` 下白名单文件名，不暴露 `data/`、`cookies.txt`、`deploy/` 等；`/media/*` 仅允许媒体目录下的图片扩展名并校验解析后路径不越界。写接口全部为 JSON API，受登录门禁保护。
 - **Markdown 预览安全**：笔记渲染器先整体 HTML 转义再生成受限标签，链接仅允许 `http(s)://` 和 `mailto:`，不渲染原始 HTML，避免 XSS。
@@ -235,7 +243,7 @@ server {
 `GET /healthz`（免登录，供 systemd/监控探活）：
 
 - 检查进程存活（能响应即端口在监听）、SQLite（`SELECT 1`）、媒体目录可写、`YTDLP` 可执行（`--version`）、`FFMPEG` 可执行（`-version`，结果缓存 60 秒）。ASR 外部 API / Python 依赖与模型、cookies 有效性不在此探测，任务执行时会明确报错。
-- 全部正常返回 `200`，任一失败返回 `503`；JSON 含 `ok`、`uptimeSec`、`checks`、`proxy.configured`、`auth.enabled`、`queue`（运行中/排队数量）。不返回密码、代理地址等敏感信息。
+- 全部正常返回 `200`，任一失败返回 `503`；JSON 含 `ok`、`uptimeSec`、`checks`、`proxy.configured`、`auth.enabled`、`auth.setupRequired`（是否仍待首次设置）、`queue`（运行中/排队数量）。不返回密码、代理地址等敏感信息。
 
 ```bash
 curl -fsS http://127.0.0.1:8787/healthz
@@ -291,7 +299,7 @@ sudo chown -R youtube:youtube /var/lib/ytstudy
 # 2. 配置环境变量
 sudo cp deploy/youtube.env.example /etc/ytstudy/youtube.env
 sudo chmod 600 /etc/ytstudy/youtube.env
-sudoedit /etc/ytstudy/youtube.env   # 填 ADMIN_PASSWORD_HASH、LLM_*、代理等；局域网访问把 HOST 改为 0.0.0.0
+sudoedit /etc/ytstudy/youtube.env   # 填 LLM_*、代理等；局域网访问把 HOST 改为 0.0.0.0；管理员凭据默认无需配置（首次登录 admin/123abc 后按引导设置），如需 env 指定初始密码再填 ADMIN_PASSWORD_HASH
 # cookies：把浏览器导出的 cookies.txt 放到 /var/lib/ytstudy/cookies.txt（chown youtube:youtube，chmod 600）
 #  或写 YTDLP_COOKIES=/var/lib/ytstudy/cookies.txt；cookies.txt 已 gitignore，勿提交仓库
 # 若 bun 不在 PATH，写 YTDLP_JS_RUNTIME=bun:/opt/bun/bin/bun
