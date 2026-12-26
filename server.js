@@ -427,7 +427,9 @@ server.listen(config.port, config.host, () => {
   console.log(`代理: ${config.proxies.length ? config.proxies.map(maskProxy).join(', ') : '(直连)'}`);
   const asrDesc = config.asr.provider === 'modelscope-studio'
     ? `ModelScope Studio (${config.asr.model})`
-    : `本地 ASR (${config.asr.model}${config.asr.lang ? `, lang=${config.asr.lang}` : ', 自动检测语言'})`;
+    : config.asr.provider === 'siliconflow'
+      ? `SiliconFlow 云端 ASR (${config.asr.siliconflow.model} @ ${config.asr.siliconflow.baseUrl}，分片 ${config.asr.siliconflow.chunkSec}s × 并发 ${config.asr.siliconflow.concurrency})`
+      : `本地 ASR (${config.asr.model}${config.asr.lang ? `, lang=${config.asr.lang}` : ', 自动检测语言'})`;
   console.log(`字幕管线: ${asrDesc} (provider=${config.asr.provider}) + LLM 修正${config.asr.llmFix ? '开' : '关'}`);
   const cookieReady = config.cookieFile && fs.existsSync(config.cookieFile);
   console.log(`音频源: yt-dlp 最佳音轨（cookies: ${cookieReady ? '已加载' : '未配置'}，JS 运行时: ${config.jsRuntime || '未检测到'}）`);
