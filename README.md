@@ -4,7 +4,7 @@
 
 - 通过 yt-dlp（cookies + JS 运行时）获取视频信息（标题、时长、章节、封面）与最佳音轨
 - 只下载最佳音轨（m4a 优先），**完全不下载视频文件**；ffmpeg 转成 16k 单声道音频
-- 语音识别（ASR）生成带时间戳的分段：默认本地 faster-whisper（CPU int8，离线免费，默认 `small` 模型），保留实验性的 ModelScope 创空间调用器
+- 语音识别（ASR）生成带时间戳的分段：默认 SiliconFlow 云端分片识别（失败自动回退本地 faster-whisper 兜底，CPU int8、默认 `small` 模型），保留实验性的 ModelScope 创空间调用器
 - LLM 修正识别错误/同音字/标点（可关闭），非中文内容再由 LLM 翻译为简体中文
 - 生成中文预习文稿（含章节、要点、术语、思考题，纯文字，不再从原视频截图）
 - 生成 6 道中文单选测验题及解析
@@ -17,7 +17,7 @@
 yt-dlp 元数据/章节/封面（cookies 登录态 + JS 运行时解 n-challenge）
   → yt-dlp 只下载最佳音轨 audio-src.m4a（不下载视频）
   → ffmpeg 转成 16kHz mono WAV
-  → ASR（本地 faster-whisper，默认 / modelscope-studio 实验）得到带时间戳分段
+  → ASR（默认 SiliconFlow 云端分片，失败回退本地 faster-whisper / modelscope-studio 实验）得到带时间戳分段
   → LLM 修正（ASR_LLM_FIX=1，批次校验失败/异常时保留识别原文）
   → 非中文内容 LLM 翻译为简体中文（中文内容跳过翻译）
   → 中文预习文稿（纯文字） → 测验
@@ -45,7 +45,7 @@ cookies 从哪里来：安装浏览器扩展（如 **Get cookies.txt LOCALLY**�
 
 任务因 cookies 过期失败时，学习页的错误提示会写明「请联系管理员在『Cookie 管理』页面更新 cookies」，并提供「前往 Cookie 管理 →」链接与「重试」按钮。
 
-`transcript_source` 会记录实际路径：`asr`、`asr+llm`、`asr+translated`、`asr+llm+translated`。ASR / 修正 / 翻译阶段均贯穿 `AbortSignal`，取消任务会终止对应 Python/ffmpeg 子进程、进行中的 ASR HTTP 请求与 LLM 请求。
+`transcript_source` 会记录实际路径：`asr`、`asr+llm`、`asr+translated`、`asr+llm+translated`。任务取消会贯穿全管线：终止对应 Python/ffmpeg 子进程、进行中的 ASR HTTP 请求与 LLM 请求。
 
 ### 字幕语言切换（中文 / 英文 / 中英）
 
@@ -64,13 +64,42 @@ ASR provider（`ASR_PROVIDER`，默认 `siliconflow`：云端分片识别，失�
 
 ## 运行
 
+服务端已用 Go 重写（`main.go` + `internal/`）：仅两个 Go 依赖（`modernc.org/sqlite` 纯 Go SQLite 驱动、`golang.org/x/crypto/scrypt`），无 CGO、无 Node 运行时依赖；前端 `public/` 与全部 HTTP 接口保持原样兼容，本地 ASR 仍通过 `lib/asr.py` 调用 Python `faster-whisper`。
+
 ```bash
-npm start          # 默认 http://127.0.0.1:8787
+go build -o ytstudy .              # Windows 生成 ytstudy.exe
+./ytstudy                          # 默认 http://127.0.0.1:8787
+./ytstudy hash-password '你的密码'  # 生成 ADMIN_PASSWORD_HASH
+./ytstudy retry-task <taskId>      # 命令行重试任务（运维用）
+go test ./...                      # 运行测试
 ```
 
-依赖：Node.js ≥ 22（使用内置 `node:sqlite`）、`ffmpeg`、`yt-dlp`（并安装 `yt-dlp-ejs`：`pip install yt-dlp-ejs`）、`bun`（或 `deno`）作为 JS 运行时、Python 3 + `faster-whisper`（本地 ASR，装在 venv 中）。零 npm 依赖（无需 `npm install`）。
+交叉编译到 Linux 服务器（纯 Go、无 CGO）：
+
+```bash
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .
+```
+
+构建需要 Go ≥ 1.25；运行时依赖：`ffmpeg`、`yt-dlp`（并安装 `yt-dlp-ejs`：`pip install yt-dlp-ejs`）、`bun`（或 `deno`）作为 JS 运行时、Python 3 + `faster-whisper`（本地 ASR，装在 venv 中）。
 
 运行前把导出的 `cookies.txt` 放到 `data/cookies.txt`（见「音频源说明」）。
+
+目录结构：
+
+| 路径 | 说明 |
+|---|---|
+| `main.go` | 入口与子命令（serve / hash-password / retry-task）、启动日志、重启恢复、优雅退出 |
+| `internal/config` | 环境变量解析（代理优先级、LLM 配置回退、JS 运行时探测、ASR 配置） |
+| `internal/store` | SQLite 持久化（与旧库表结构兼容，自动补 `favorite` 列） |
+| `internal/auth` | scrypt 密码哈希（兼容旧 `scrypt$salt$hash`）、内存会话、登录限流 |
+| `internal/cookies` | Netscape cookies 解析校验与原子写入 |
+| `internal/llm` | OpenAI 兼容 Chat Completions 客户端（直连、重试、宽松 JSON 解析） |
+| `internal/pipeline` | 任务队列、yt-dlp/ffmpeg 子进程、ASR provider、LLM 修正/翻译、预习文稿与测验 |
+| `internal/server` | HTTP 路由、登录门禁、安全响应头、静态/媒体服务、全部 JSON API |
+| `internal/cli` | `retry-task` 运维命令 |
+| `public/` | 前端静态页面（未改动） |
+| `lib/asr.py`、`lib/asr_modelscope.py` | 本地 faster-whisper / ModelScope 创空间 ASR 的 Python 子进程脚本 |
+| `deploy/` | systemd unit 与环境变量示例 |
 
 本地运行示例（Linux/macOS）：
 
@@ -81,10 +110,10 @@ python3 -m venv .venv
 HTTPS_PROXY=http://127.0.0.1:7890 .venv/bin/python -c "from faster_whisper.utils import download_model; download_model('small', output_dir='data/models/small')"
 # 无法访问 huggingface.co 且无可用代理时，改为直连国内镜像（不要给镜像套代理：实测只有 ~200KB/s，直连约 16MB/s）
 # HF_ENDPOINT=https://hf-mirror.com .venv/bin/python -c "from faster_whisper.utils import download_model; download_model('small', output_dir='data/models/small')"
-ASR_PYTHON="$PWD/.venv/bin/python" ASR_MODEL_DIR="$PWD/data/models" npm start
+ASR_PYTHON="$PWD/.venv/bin/python" ASR_MODEL_DIR="$PWD/data/models" go run .
 ```
 
-Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `python.exe`（或在 `.env`/服务环境中配置）。
+Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `python.exe`（或在系统环境变量中配置）。
 
 ## 配置（环境变量）
 
@@ -121,7 +150,7 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 | `MODELSCOPE_API_TOKEN` | 空 | `ASR_PROVIDER=modelscope-studio` 时必填；仅通过子进程环境传递，不写日志/不进命令行 |
 | `MODELSCOPE_STUDIO_URL` | `https://gswyhq-glm-asr-nano-2512.api-inference.modelscope.net` | 创空间 gradio_api 基址 |
 | `MODELSCOPE_ASR_API` / `MODELSCOPE_SRT_API` | 空（自动发现） | 覆盖创空间 ASR / SRT 生成 API 名称 |
-| `ADMIN_PASSWORD_HASH` | 空 | 管理员密码 scrypt 哈希（推荐）。`npm run hash-password -- '你的密码'` 生成，形如 `scrypt$<salt>$<hash>` |
+| `ADMIN_PASSWORD_HASH` | 空 | 管理员密码 scrypt 哈希（推荐）。`./ytstudy hash-password '你的密码'` 生成，形如 `scrypt$<salt>$<hash>`（与旧版 Node 生成的哈希完全兼容） |
 | `ADMIN_PASSWORD` | 空 | 管理员密码明文环境变量（启动时在内存中哈希，不写盘；仅作临时/兼容方式） |
 | `COOKIE_SECURE` | `0` | 设为 `1` 时登录 Cookie 加 `Secure`（HTTPS 反向代理场景） |
 | `TRUST_PROXY` | `0` | 设为 `1` 时信任 `X-Forwarded-For` / `X-Forwarded-Proto`（仅可信反向代理后使用） |
@@ -133,15 +162,15 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 
 ```bash
 # 方式一：标准环境变量
-HTTPS_PROXY=http://127.0.0.1:7890 npm start
+HTTPS_PROXY=http://127.0.0.1:7890 ./ytstudy
 # 方式二：显式 PROXY（优先于 HTTPS_PROXY；置空 = 直连）
-PROXY=socks5://127.0.0.1:1080 npm start
-PROXY= npm start            # 强制直连
+PROXY=socks5://127.0.0.1:1080 ./ytstudy
+PROXY= ./ytstudy            # 强制直连
 # 方式三：逗号分隔多候选，按顺序尝试；bot-check/连接错误自动换下一个
-PROXY=http://127.0.0.1:7890,http://127.0.0.1:7897 npm start
+PROXY=http://127.0.0.1:7890,http://127.0.0.1:7897 ./ytstudy
 ```
 
-未配置任何代理变量时保留历史默认 `http://127.0.0.1:7890`。注意：只要设置了 `PROXY`（即使是空值）就会覆盖 `HTTPS_PROXY` 等变量；需要走代理时不要同时写 `PROXY=`。LLM 请求由 Node 内置 `fetch` 直连发出，不支持代理；如 LLM 也在受限网络内，请让 `LLM_BASE_URL` 指向可达地址。启动日志会打印实际生效的代理候选（URL 中的凭据以 `***` 脱敏）。
+未配置任何代理变量时保留历史默认 `http://127.0.0.1:7890`。注意：只要设置了 `PROXY`（即使是空值）就会覆盖 `HTTPS_PROXY` 等变量；需要走代理时不要同时写 `PROXY=`。LLM 与 SiliconFlow ASR 请求由 Go HTTP 客户端直连发出（显式不走代理，与旧版 Node `fetch` 行为一致）；如 LLM 也在受限网络内，请让 `LLM_BASE_URL` 指向可达地址。启动日志会打印实际生效的代理候选（URL 中的凭据以 `***` 脱敏）。
 
 yt-dlp 每次调用（元数据/音轨）都会按候选顺序尝试；遇到 `Sign in to confirm you're not a bot`、`LOGIN_REQUIRED`、连接被重置/拒绝、超时、代理隧道失败等可重试错误时，自动切换到下一个候选并重新执行。非代理类错误不会无谓重试。
 
@@ -168,7 +197,7 @@ sudo chown -R youtube:youtube /var/lib/ytstudy
 - **启用方式**：设置 `ADMIN_PASSWORD_HASH` 或 `ADMIN_PASSWORD` 后启用登录页 `/login`。推荐哈希：
 
   ```bash
-  npm run hash-password -- '你的强密码'
+  ./ytstudy hash-password '你的强密码'
   # 输出 scrypt$... 写入 ADMIN_PASSWORD_HASH
   ```
 
@@ -180,7 +209,7 @@ sudo chown -R youtube:youtube /var/lib/ytstudy
 - **安全响应头**：`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy`、`Permissions-Policy`、CSP（放行 YouTube IFrame 所需域名）、HTTPS 下 `Strict-Transport-Security`。
 - **路径与敏感文件**：静态服务仅允许 `public/` 下白名单文件名，不暴露 `data/`、`cookies.txt`、`deploy/` 等；`/media/*` 仅允许媒体目录下的图片扩展名并校验解析后路径不越界。写接口全部为 JSON API，受登录门禁保护。
 - **Markdown 预览安全**：笔记渲染器先整体 HTML 转义再生成受限标签，链接仅允许 `http(s)://` 和 `mailto:`，不渲染原始 HTML，避免 XSS。
-- **公网部署建议**：不要直接暴露 Node 端口。用 Nginx/Caddy 终止 HTTPS 后反代到 `127.0.0.1:8787`，设置 `TRUST_PROXY=1`、`COOKIE_SECURE=1`，并启用系统防火墙。
+- **公网部署建议**：不要直接暴露服务端口。用 Nginx/Caddy 终止 HTTPS 后反代到 `127.0.0.1:8787`，设置 `TRUST_PROXY=1`、`COOKIE_SECURE=1`，并启用系统防火墙。
 
 Nginx 反向代理示例：
 
@@ -215,14 +244,14 @@ curl -fsS http://127.0.0.1:8787/healthz
 ## 任务重试与耗时排查（运维）
 
 - 服务日志会为每个阶段打印耗时，任务结束汇总：`[pipeline] <id> 阶段「语音识别」完成，耗时 173.2s`、`[pipeline] <id> 完成，总耗时 573.8s：获取视频信息 17.4s | 下载音频 0.0s | 提取音频 1.8s | 语音识别 173.2s | 修正字幕 195.1s | 翻译字幕为中文 144.1s | 生成预习文稿 20.2s | 生成测验题 22.0s`（`journalctl -u youtube.service` 查看）。
-- 命令行重试任务（带阶段/进度时间戳日志）：`deploy/retry-task.mjs`。远程操作请用 `systemd-run` 启动，避免 SSH 断线导致重试进程被杀（被杀后任务会卡在 `running`）：
+- 命令行重试任务（带阶段/进度时间戳日志）：`/opt/youtube/ytstudy retry-task <taskId>`（读取进程环境变量，与服务端一致）。远程操作请用 `systemd-run` 启动，避免 SSH 断线导致重试进程被杀（被杀后任务会卡在 `running`）：
 
 ```bash
 sudo systemd-run --unit=ytstudy-retry --collect \
+  --property=EnvironmentFile=/etc/ytstudy/youtube.env \
   --property=StandardOutput=append:/tmp/ytstudy-retry.log \
   --property=StandardError=append:/tmp/ytstudy-retry.log \
-  /usr/local/bin/node --env-file=/etc/ytstudy/youtube.env \
-  /opt/youtube/deploy/retry-task.mjs <taskId>
+  /opt/youtube/ytstudy retry-task <taskId>
 tail -f /tmp/ytstudy-retry.log
 ```
 
@@ -231,22 +260,25 @@ tail -f /tmp/ytstudy-retry.log
 仓库提供 `deploy/youtube.service` 与 `deploy/youtube.env.example`。
 
 ```bash
+# 0. 本地（任意机器）交叉编译 Linux 二进制（纯 Go，无 CGO）
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .
+
 # 1. 安装程序与依赖（示例路径 /opt/youtube，数据 /var/lib/ytstudy）
 sudo useradd --system --home /var/lib/ytstudy --shell /usr/sbin/nologin youtube
 sudo mkdir -p /opt/youtube /var/lib/ytstudy /etc/ytstudy
-sudo rsync -a --exclude data --exclude node_modules --exclude .venv ./ /opt/youtube/
+sudo rsync -a --exclude data --exclude .venv --exclude ytstudy.exe ./ /opt/youtube/
+sudo chmod 755 /opt/youtube/ytstudy
 sudo chown -R root:root /opt/youtube
 sudo chown -R youtube:youtube /var/lib/ytstudy
 sudo apt install -y ffmpeg   # 或使用发行版已有 /usr/bin/ffmpeg
 # yt-dlp + 求解脚本 + JS 运行时（n-challenge 必须；bun 最省事）
+sudo mkdir -p /opt/youtube/bin
 sudo curl -L -o /opt/youtube/bin/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux
 sudo chmod 755 /opt/youtube/bin/yt-dlp
 # 若用 pip 版 yt-dlp，还需 pip install yt-dlp-ejs 并确保 yt-dlp 在 PATH 中
 sudo curl -fsSL https://bun.sh/install | env BUN_INSTALL=/opt/bun bash   # 或 apt/dpkg 安装 deno
 # 在 /etc/ytstudy/youtube.env 里写 YTDLP_JS_RUNTIME=bun:/opt/bun/bin/bun（bun 不在 PATH 时）
-# node 不能位于 /home 下（unit 带 ProtectHome=true，nvm 安装的 /home/<user>/.nvm/... 在服务命名空间内不可见）
-# 例如：sudo install -m 755 "$(which node)" /usr/local/bin/node 并让 ExecStart 指向 /usr/local/bin/node
-# （有 LLM 配置需要读 ~/.omp 时可在 env 里显式写 LLM_*，unit 带 ProtectHome=true）
+# 注：unit 带 ProtectHome=true，无法读取 ~/.omp 的 LLM 配置；请在 env 里显式写 LLM_BASE_URL/LLM_API_KEY/LLM_MODEL
 
 # 1b. 安装本地 ASR 依赖与模型（放在 /opt/ytstudy-asr，避免被部署 rsync 覆盖）
 sudo python3 -m venv /opt/ytstudy-asr/venv
@@ -275,7 +307,7 @@ sudoedit /etc/ytstudy/youtube.env   # 填 ADMIN_PASSWORD_HASH、LLM_*、代理�
 # 3. 安装并启动
 # 确认端口未被占用：ss -ltnp | grep :8787
 sudo cp deploy/youtube.service /etc/systemd/system/youtube.service
-# 如 node 路径不是 /usr/bin/node，修改 ExecStart（必须使用 ProtectHome 可见的路径，如 /usr/local/bin/node）
+# ExecStart 默认为 /opt/youtube/ytstudy（按实际安装路径调整）
 sudo systemctl daemon-reload
 sudo systemctl enable --now youtube.service
 sudo systemctl status youtube.service
@@ -296,7 +328,7 @@ curl -fsS --max-time 5 http://127.0.0.1:8787/healthz >/dev/null || sudo systemct
 
 ## 使用注意
 
-- 不再依赖 YouTube 字幕：任何有音轨的视频都可以通过本地 `faster-whisper` 生成带时间戳的字幕（离线免费，默认 `small`）；ASR 识别质量取决于模型与音质，`ASR_LLM_FIX=1` 会用 LLM 修正错字/标点但保持原语言，不会翻译；识别结果的语言用于判断是否需要由 LLM 翻译为简体中文。
+- 不再依赖 YouTube 字幕：任何有音轨的视频都可以生成带时间戳的字幕（默认 SiliconFlow 云端分片识别，失败时自动回退本地 `faster-whisper` 离线兜底，默认 `small`）；ASR 识别质量取决于模型与音质，`ASR_LLM_FIX=1` 会用 LLM 修正错字/标点但保持原语言，不会翻译；识别结果的语言用于判断是否需要由 LLM 翻译为简体中文。
 - 若任务报 YouTube 要求登录验证：说明 cookies 失效或缺失，请联系管理员在「Cookie 管理」页（`/cookies`）拖入新导出的 `cookies.txt` 更新（或直接覆盖 `$DATA_DIR/cookies.txt`），然后在任务页点「重试」即可，无需重启服务。
 - 若任务报 JS 挑战求解失败（`n challenge solving failed` / `No video formats found`）：确认已装 `yt-dlp-ejs`（`pip install yt-dlp-ejs`）且有可用 JS 运行时（`bun` / `deno`，或 node ≥23.5），启动日志的「音频源」一行会显示 cookies 与 JS 运行时状态。
 - 服务端顺序执行任务（一次一个），避免并发触发上游限流；生成期间刷新/重新打开页面会自动接着显示进度。
