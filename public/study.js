@@ -497,10 +497,10 @@ async function init(id) {
 
   function renderTranscript(container, transcript) {
     const srcLabel = {
-      asr: '本地语音识别',
-      'asr+llm': '本地语音识别 + LLM 修正',
-      'asr+translated': '本地语音识别 + AI 翻译',
-      'asr+llm+translated': '本地语音识别 + LLM 修正 + AI 翻译',
+      asr: '语音识别',
+      'asr+llm': '语音识别 + LLM 修正',
+      'asr+translated': '语音识别 + AI 翻译',
+      'asr+llm+translated': '语音识别 + LLM 修正 + AI 翻译',
       translated: 'AI 翻译字幕',
       human: '人工字幕',
       auto: '自动字幕',

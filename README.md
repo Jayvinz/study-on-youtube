@@ -52,15 +52,15 @@ cookies 从哪里来：安装浏览器扩展（如 **Get cookies.txt LOCALLY**�
 - 学习页「字幕」Tab 右上角有三档切换：**中文**、**英文**、**中英**（默认「中英」）；播放器字幕浮层同步按当前档位显示（中英模式中文在上、英文在下）。
 - 非中文原声的视频在翻译阶段会同时保存每段的 `orig`（LLM 修正后的原文）与 `text`（简体中文译文）：字幕数据形如 `{ start, end, text, orig }`。原声为中文的视频没有 `orig`，旧任务（此功能之前生成）也没有 `orig`：此时「英文」按钮置灰禁用，中英模式只显示中文，不影响阅读。旧任务在学习页点「重试」重新生成即可带上英文原文（复用已下载音轨，无需重新下载）。
 
-ASR provider（`ASR_PROVIDER`，默认 `local`）：
+ASR provider（`ASR_PROVIDER`，默认 `siliconflow`：云端分片识别，失败自动回退本地 `faster-whisper` 兜底）：
 
 | Provider | 说明 | 需要的配置 |
 |---|---|---|
-| `local`（默认） | 本机 CPU `faster-whisper` + CTranslate2 int8；支持多语言自动检测；模型缓存到 `ASR_MODEL_DIR`；离线免费，无外部 key。实测 50 秒英文音频 `small` 模型识别约 5 秒，分段与时间戳由模型直接给出 | `ASR_PYTHON` 指向装有 `faster-whisper` 的 Python（venv 或 `python3`）、`ASR_MODEL`（默认 `small`）、可选 `ASR_LANG`、`ASR_THREADS` |
-| `siliconflow`（Plan B，云端分片） | 把 `audio.wav` 按 `ASR_CHUNK_SEC`（默认 120s）分片：先用 ffmpeg `silencedetect` 在分界点附近找静音切点（失败则退回固定时长分片），切成 16k mono 32kbps mp3 后并发上传 `POST {SILICONFLOW_BASE_URL}/audio/transcriptions`，模型默认 `XingChenAGI/Xing-Audio4.0-ASR-Preview`。该模型只有整块粗粒度时间戳（一片通常返回 1 个 segment/整段 text）：管线把每片文本按句切分，在片内按字符占比估算时间戳并加上分片偏移。429/5xx/网络错误指数退避重试（默认 3 次），支持任务取消。实测：120s 分片约 10.5s、600s 约 55.5s（约 11× 实时，按音频秒计费 `usage.type=duration`）；服务端是单队列，4 路并发会排队（总耗时与串行相同） | `SILICONFLOW_API_KEY`（只写远程 env，chmod 600，勿提交仓库）；可选 `SILICONFLOW_BASE_URL`（默认 `https://api.siliconflow.cn/v1`）、`SILICONFLOW_ASR_MODEL`、`ASR_CHUNK_SEC`、`ASR_CONCURRENCY`、`ASR_MAX_ATTEMPTS`、`ASR_API_TIMEOUT_MS` |
+| `siliconflow`（默认，云端分片） | 把 `audio.wav` 按 `ASR_CHUNK_SEC`（默认 120s）分片：先用 ffmpeg `silencedetect` 在分界点附近找静音切点（失败则退回固定时长分片），切成 16k mono 32kbps mp3 后并发上传 `POST {SILICONFLOW_BASE_URL}/audio/transcriptions`，模型默认 `XingChenAGI/Xing-Audio4.0-ASR-Preview`。该模型只有整块粗粒度时间戳（一片通常返回 1 个 segment/整段 text）：管线把每片文本按句切分，在片内按字符占比估算时间戳并加上分片偏移。429/5xx/网络错误指数退避重试（默认 3 次），支持任务取消。实测：120s 分片约 10.5s、600s 约 55.5s（约 11× 实时，按音频秒计费 `usage.type=duration`）；服务端是单队列，4 路并发会排队（总耗时与串行相同）。**失败自动回退**：若云端请求失败（余额不足 402/401、超时、5xx、未配 key 等）且 `ASR_LOCAL_FALLBACK` 开启（默认），自动改用本地 `faster-whisper` 重跑识别，日志打印 `[asr] 云端分片识别失败，自动回退本地 faster-whisper 兜底`；两边都失败时任务报错并同时列出云端与本地失败原因 | `SILICONFLOW_API_KEY`（只写远程 env，chmod 600，勿提交仓库）；可选 `SILICONFLOW_BASE_URL`（默认 `https://api.siliconflow.cn/v1`）、`SILICONFLOW_ASR_MODEL`、`ASR_CHUNK_SEC`、`ASR_CONCURRENCY`、`ASR_MAX_ATTEMPTS`、`ASR_API_TIMEOUT_MS`；本地兜底还需下方 `local` 的 venv 与模型配置 |
+| `local`（本地兜底/离线） | 本机 CPU `faster-whisper` + CTranslate2 int8；支持多语言自动检测；模型缓存到 `ASR_MODEL_DIR`；离线免费，无外部 key。实测 50 秒英文音频 `small` 模型识别约 5 秒，分段与时间戳由模型直接给出 | `ASR_PYTHON` 指向装有 `faster-whisper` 的 Python（venv 或 `python3`）、`ASR_MODEL`（默认 `small`）、可选 `ASR_LANG`、`ASR_THREADS` |
 | `modelscope-studio`（预留/实验） | 调用 ModelScope 创空间 GLM-ASR-Nano-2512 的 `gradio_api`（上传音频 → ASR 文本 → SRT 生成接口拿时间戳）。需要创空间访问令牌；实现见 `lib/asr_modelscope.py`，API 名称自动发现，可用 `MODELSCOPE_ASR_API` / `MODELSCOPE_SRT_API` 覆盖 | `MODELSCOPE_API_TOKEN=ms-...`，可选 `MODELSCOPE_STUDIO_URL`、`MODELSCOPE_ASR_API`、`MODELSCOPE_SRT_API` |
 
-> 默认使用本地 `faster-whisper`（离线免费）；云端 SiliconFlow 作为 Plan B：在 env 中设置 `ASR_PROVIDER=siliconflow` 并配置 `SILICONFLOW_API_KEY`（模型与本地 `ASR_MODEL` 分开，用 `SILICONFLOW_ASR_MODEL`），重启即切换，无需改代码。此前云端曾因账户余额不足返回 HTTP 402，现接口与 `Xing-Audio4.0-ASR-Preview` 可用。`modelscope-studio` 调用器按 gradio_api 协议实现，但未在无 token 环境中实测创空间接口细节；若 API 名称/参数与创空间更新不一致，可按报错用环境变量覆盖。
+> 默认走 SiliconFlow 云端分片识别，本地 `faster-whisper` 作为兜底（`ASR_LOCAL_FALLBACK=1`，默认开启；设为 `0` 可关闭兜底，云端失败直接报错）。云端模型与本地 `ASR_MODEL` 分开配置（`SILICONFLOW_ASR_MODEL`），切换 provider 只需改 `ASR_PROVIDER` 并重启。此前云端曾因账户余额不足返回 HTTP 402，现接口与 `Xing-Audio4.0-ASR-Preview` 可用；另测 `XingChenASR-V3.2-Ultra` 更慢且断句/标点更差、无 `language` 字段，不推荐。`modelscope-studio` 调用器按 gradio_api 协议实现，但未在无 token 环境中实测创空间接口细节；若 API 名称/参数与创空间更新不一致，可按报错用环境变量覆盖。
 
 ## 运行
 
@@ -100,14 +100,15 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 | `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` | `http://127.0.0.1:7890` | 未设置 `PROXY` 时依次读取（同时识别小写形式），也支持逗号列表 |
 | `FFMPEG` | `ffmpeg` | ffmpeg 可执行文件 |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 从 `~/.omp/agent/models.yml` 的 `open-design` provider 读取 | OpenAI 兼容的 Chat Completions 接口（直连，不走代理）；用于 ASR 修正、字幕翻译、文稿、测验 |
-| `ASR_PROVIDER` | `local` | `local`（本地 faster-whisper）或 `siliconflow`（Plan B 云端分片 API）或 `modelscope-studio`（创空间 gradio_api） |
+| `ASR_PROVIDER` | `siliconflow` | `siliconflow`（默认，云端分片 API）或 `local`（本地 faster-whisper，可作兜底/离线）或 `modelscope-studio`（创空间 gradio_api） |
+| `ASR_LOCAL_FALLBACK` | `1` | `ASR_PROVIDER=siliconflow` 时云端失败是否自动回退本地 faster-whisper；`0` 关闭（云端失败直接报错） |
 | `ASR_PYTHON` | `python3`（Windows 为 `python`） | 运行 `lib/asr.py` / `lib/asr_modelscope.py` 的 Python 解释器 |
 | `ASR_MODEL` | `small` | 仅本地 faster-whisper 使用：`tiny`/`base`/`small`/`medium`/`large-v3` 或本地目录/HF repo id |
 | `ASR_LANG` | 空（自动检测） | 强制识别语言（如 `zh`、`en`）；`auto` 等同留空 |
 | `ASR_MODEL_DIR` | `<DATA_DIR>/models` | ASR 模型缓存/下载目录（systemd 下需可写） |
 | `ASR_COMPUTE_TYPE` | `int8` | CTranslate2 计算类型（CPU 用 `int8`） |
 | `ASR_THREADS` | `0`（自动） | 本地识别线程数；16 核 CPU 上实测 `small`/`int8` 取 `8` 最优（27 分钟音频约 125s） |
-| `SILICONFLOW_API_KEY` | 空 | `ASR_PROVIDER=siliconflow`（Plan B）时必填；只写远程 env（chmod 600），不要提交仓库 |
+| `SILICONFLOW_API_KEY` | 空 | `ASR_PROVIDER=siliconflow`（默认）时必填；只写远程 env（chmod 600），不要提交仓库 |
 | `SILICONFLOW_BASE_URL` | `https://api.siliconflow.cn/v1` | SiliconFlow API 基址 |
 | `SILICONFLOW_ASR_MODEL` | `XingChenAGI/Xing-Audio4.0-ASR-Preview` | 云端 ASR 模型（与本地 `ASR_MODEL` 独立配置） |
 | `ASR_CHUNK_SEC` | `120` | 云端识别分片时长（秒）；每片单独请求，越短时间戳锚点越细、请求数越多 |
@@ -262,8 +263,11 @@ sudoedit /etc/ytstudy/youtube.env   # 填 ADMIN_PASSWORD_HASH、LLM_*、代理�
 # cookies：把浏览器导出的 cookies.txt 放到 /var/lib/ytstudy/cookies.txt（chown youtube:youtube，chmod 600）
 #  或写 YTDLP_COOKIES=/var/lib/ytstudy/cookies.txt；cookies.txt 已 gitignore，勿提交仓库
 # 若 bun 不在 PATH，写 YTDLP_JS_RUNTIME=bun:/opt/bun/bin/bun
-# 本地离线 ASR（默认，无需任何 API key）：
-#   ASR_PROVIDER=local
+# 默认 ASR：SiliconFlow 云端分片识别（需 SILICONFLOW_API_KEY）+ 本地 faster-whisper 兜底（ASR_LOCAL_FALLBACK=1）
+#   ASR_PROVIDER=siliconflow
+#   SILICONFLOW_API_KEY=<你的 SiliconFlow API Key>
+#   SILICONFLOW_ASR_MODEL=XingChenAGI/Xing-Audio4.0-ASR-Preview
+# 本地兜底 / 离线 ASR 所需（云端失败时自动使用；也可直接设 ASR_PROVIDER=local 只用本地）：
 #   ASR_PYTHON=/opt/ytstudy-asr/venv/bin/python
 #   ASR_MODEL=small
 #   ASR_MODEL_DIR=/var/lib/ytstudy/models   # 模型目录需属于 DATA_DIR 下可写路径

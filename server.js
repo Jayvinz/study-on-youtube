@@ -428,7 +428,7 @@ server.listen(config.port, config.host, () => {
   const asrDesc = config.asr.provider === 'modelscope-studio'
     ? `ModelScope Studio (${config.asr.model})`
     : config.asr.provider === 'siliconflow'
-      ? `SiliconFlow 云端 ASR (${config.asr.siliconflow.model} @ ${config.asr.siliconflow.baseUrl}，分片 ${config.asr.siliconflow.chunkSec}s × 并发 ${config.asr.siliconflow.concurrency})`
+      ? `SiliconFlow 云端 ASR (${config.asr.siliconflow.model} @ ${config.asr.siliconflow.baseUrl}，分片 ${config.asr.siliconflow.chunkSec}s × 并发 ${config.asr.siliconflow.concurrency}${config.asr.localFallback ? `，失败回退本地 ${config.asr.model}` : ''})`
       : `本地 ASR (${config.asr.model}${config.asr.lang ? `, lang=${config.asr.lang}` : ', 自动检测语言'})`;
   console.log(`字幕管线: ${asrDesc} (provider=${config.asr.provider}) + LLM 修正${config.asr.llmFix ? '开' : '关'}`);
   const cookieReady = config.cookieFile && fs.existsSync(config.cookieFile);
