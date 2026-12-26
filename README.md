@@ -109,7 +109,7 @@ Transcript modes on the study page: **primary language / original / bilingual** 
 Server implemented in Go (`main.go` + `internal/`): only two direct Go dependencies (`modernc.org/sqlite` pure Go SQLite, `golang.org/x/crypto/scrypt`), no CGO, no Node runtime requirement. Frontend `public/` uses native ES Modules without a build step. Prebuilt binaries for Linux / macOS / Windows are on [Releases](https://github.com/Jayvinz/study-on-youtube/releases) (with `checksums.txt`).
 
 ```bash
-go build -o ytstudy .              # Windows produces ytstudy.exe; release builds add -ldflags "-X main.version=v0.9.0"
+go build -o ytstudy .              # Windows produces ytstudy.exe; release builds add -ldflags "-X main.version=v0.10.0"
 ./ytstudy                          # default http://127.0.0.1:8787
 ./ytstudy version                  # print version
 ./ytstudy reset-auth               # clear saved admin credentials (initial credentials restored on next start)

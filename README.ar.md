@@ -103,7 +103,7 @@ yt-dlp البيانات الوصفية/الفصول/الصورة المصغرة 
 الخادم مكتوب بـ Go ‏(`main.go` + `internal/`): اعتمادان مباشران فقط (`modernc.org/sqlite` بصيغة Go خالصة، و`golang.org/x/crypto/scrypt`)، دون CGO أو Node. تستخدم الواجهة `public/` وحدات ES أصلية دون خطوة بناء. تتوفر ملفات تنفيذية مبنية مسبقًا لـ Linux / macOS / Windows على [Releases](https://github.com/Jayvinz/study-on-youtube/releases) (مع `checksums.txt`).
 
 ```bash
-go build -o ytstudy .              # على Windows يُنتج ytstudy.exe؛ إصدارات الإطلاق تضيف -ldflags "-X main.version=v0.9.0"
+go build -o ytstudy .              # على Windows يُنتج ytstudy.exe؛ إصدارات الإطلاق تضيف -ldflags "-X main.version=v0.10.0"
 ./ytstudy                          # الافتراضي http://127.0.0.1:8787
 ./ytstudy version                  # عرض الإصدار
 ./ytstudy reset-auth               # مسح بيانات اعتماد المدير المحفوظة (تُستعاد الابتدائية عند التشغيل التالي)

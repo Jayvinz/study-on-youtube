@@ -140,7 +140,7 @@ ASR provider（`ASR_PROVIDER`，默认 `siliconflow`：云端分片识别，失�
 也可以直接从 [Releases](https://github.com/Jayvinz/study-on-youtube/releases) 下载对应平台的预编译二进制（Linux / macOS / Windows，附 `checksums.txt`）。
 
 ```bash
-go build -o ytstudy .              # Windows 生成 ytstudy.exe；发布构建可加 -ldflags "-X main.version=v0.9.0"
+go build -o ytstudy .              # Windows 生成 ytstudy.exe；发布构建可加 -ldflags "-X main.version=v0.10.0"
 ./ytstudy                          # 默认 http://127.0.0.1:8787
 ./ytstudy version                  # 打印版本号
 ./ytstudy reset-auth               # 清除已保存的管理员账号密码（下次启动恢复初始凭据）
