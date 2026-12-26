@@ -1,7 +1,7 @@
-# YT 精学
+# Study on YouTube
 
-[![CI](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Jayvinz/ytstudy)](https://github.com/Jayvinz/ytstudy/releases)
+[![CI](https://github.com/Jayvinz/study-on-youtube/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/study-on-youtube/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Jayvinz/study-on-youtube)](https://github.com/Jayvinz/study-on-youtube/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **言語 / Languages:** [简体中文](README.zh.md) | [English](README.md) | 日本語 | [한국어](README.ko.md) | [العربية](README.ar.md) | [Русский](README.ru.md) | [ไทย](README.th.md) | [Bahasa Indonesia](README.id.md)
@@ -96,7 +96,7 @@ ASR プロバイダー（`ASR_PROVIDER`）：`siliconflow`（既定、クラウ�
 
 ## 実行
 
-サーバーは Go 実装（`main.go` + `internal/`）です。直接の Go 依存は 2 つだけ（`modernc.org/sqlite` の純 Go SQLite ドライバー、`golang.org/x/crypto/scrypt`）で、CGO も Node ランタイムも不要です。フロントエンド `public/` はビルド不要のネイティブ ES Module です。Linux / macOS / Windows のビルド済みバイナリは [Releases](https://github.com/Jayvinz/ytstudy/releases) にあります（`checksums.txt` 付き）。
+サーバーは Go 実装（`main.go` + `internal/`）です。直接の Go 依存は 2 つだけ（`modernc.org/sqlite` の純 Go SQLite ドライバー、`golang.org/x/crypto/scrypt`）で、CGO も Node ランタイムも不要です。フロントエンド `public/` はビルド不要のネイティブ ES Module です。Linux / macOS / Windows のビルド済みバイナリは [Releases](https://github.com/Jayvinz/study-on-youtube/releases) にあります（`checksums.txt` 付き）。
 
 ```bash
 go build -o ytstudy .              # Windows では ytstudy.exe。リリースビルドは -ldflags "-X main.version=v0.9.0"

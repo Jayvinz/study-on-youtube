@@ -1,7 +1,7 @@
-# YT Study
+# Study on YouTube
 
-[![CI](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Jayvinz/ytstudy)](https://github.com/Jayvinz/ytstudy/releases)
+[![CI](https://github.com/Jayvinz/study-on-youtube/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/study-on-youtube/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Jayvinz/study-on-youtube)](https://github.com/Jayvinz/study-on-youtube/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **اللغات / Languages:** [简体中文](README.zh.md) | [English](README.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | العربية | [Русский](README.ru.md) | [ไทย](README.th.md) | [Bahasa Indonesia](README.id.md)
@@ -100,7 +100,7 @@ yt-dlp البيانات الوصفية/الفصول/الصورة المصغرة 
 
 ## التشغيل
 
-الخادم مكتوب بـ Go ‏(`main.go` + `internal/`): اعتمادان مباشران فقط (`modernc.org/sqlite` بصيغة Go خالصة، و`golang.org/x/crypto/scrypt`)، دون CGO أو Node. تستخدم الواجهة `public/` وحدات ES أصلية دون خطوة بناء. تتوفر ملفات تنفيذية مبنية مسبقًا لـ Linux / macOS / Windows على [Releases](https://github.com/Jayvinz/ytstudy/releases) (مع `checksums.txt`).
+الخادم مكتوب بـ Go ‏(`main.go` + `internal/`): اعتمادان مباشران فقط (`modernc.org/sqlite` بصيغة Go خالصة، و`golang.org/x/crypto/scrypt`)، دون CGO أو Node. تستخدم الواجهة `public/` وحدات ES أصلية دون خطوة بناء. تتوفر ملفات تنفيذية مبنية مسبقًا لـ Linux / macOS / Windows على [Releases](https://github.com/Jayvinz/study-on-youtube/releases) (مع `checksums.txt`).
 
 ```bash
 go build -o ytstudy .              # على Windows يُنتج ytstudy.exe؛ إصدارات الإطلاق تضيف -ldflags "-X main.version=v0.9.0"

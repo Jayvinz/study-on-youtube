@@ -1,7 +1,7 @@
-# YT Study
+# Study on YouTube
 
-[![CI](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Jayvinz/ytstudy)](https://github.com/Jayvinz/ytstudy/releases)
+[![CI](https://github.com/Jayvinz/study-on-youtube/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/study-on-youtube/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Jayvinz/study-on-youtube)](https://github.com/Jayvinz/study-on-youtube/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **ภาษา / Languages:** [简体中文](README.zh.md) | [English](README.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [العربية](README.ar.md) | [Русский](README.ru.md) | ไทย | [Bahasa Indonesia](README.id.md)
@@ -100,7 +100,7 @@ yt-dlp ต้องใช้คุกกี้ (ไฟล์ Netscape `cookies.t
 
 ## การรัน
 
-เซิร์ฟเวอร์เขียนด้วย Go (`main.go` + `internal/`) มี dependency ตรงเพียง 2 ตัว (`modernc.org/sqlite` SQLite ล้วน Go, `golang.org/x/crypto/scrypt`) ไม่ต้องใช้ CGO หรือ Node ฟรอนต์เอนด์ `public/` ใช้ ES Module แบบเนทีฟไม่ต้อง build มีไบนารีพร้อมใช้สำหรับ Linux / macOS / Windows ที่ [Releases](https://github.com/Jayvinz/ytstudy/releases) (พร้อม `checksums.txt`)
+เซิร์ฟเวอร์เขียนด้วย Go (`main.go` + `internal/`) มี dependency ตรงเพียง 2 ตัว (`modernc.org/sqlite` SQLite ล้วน Go, `golang.org/x/crypto/scrypt`) ไม่ต้องใช้ CGO หรือ Node ฟรอนต์เอนด์ `public/` ใช้ ES Module แบบเนทีฟไม่ต้อง build มีไบนารีพร้อมใช้สำหรับ Linux / macOS / Windows ที่ [Releases](https://github.com/Jayvinz/study-on-youtube/releases) (พร้อม `checksums.txt`)
 
 ```bash
 go build -o ytstudy .              # Windows ได้ ytstudy.exe; รุ่น release เพิ่ม -ldflags "-X main.version=v0.9.0"

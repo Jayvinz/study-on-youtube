@@ -1,7 +1,7 @@
-# YT 精学
+# Study on YouTube
 
-[![CI](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Jayvinz/ytstudy)](https://github.com/Jayvinz/ytstudy/releases)
+[![CI](https://github.com/Jayvinz/study-on-youtube/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/study-on-youtube/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Jayvinz/study-on-youtube)](https://github.com/Jayvinz/study-on-youtube/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **语言 / Languages:** 简体中文 | [English](README.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [العربية](README.ar.md) | [Русский](README.ru.md) | [ไทย](README.th.md) | [Bahasa Indonesia](README.id.md)
@@ -137,7 +137,7 @@ ASR provider（`ASR_PROVIDER`，默认 `siliconflow`：云端分片识别，失�
 
 服务端使用 Go 实现（`main.go` + `internal/`）：仅两个直接 Go 依赖（`modernc.org/sqlite` 纯 Go SQLite 驱动、`golang.org/x/crypto/scrypt`），无 CGO、不依赖 Node 运行时；前端 `public/` 为无构建步骤的原生 ES Module，HTTP 接口与 SQLite 表结构兼容旧版数据，本地 ASR 通过 `lib/asr.py` 调用 Python `faster-whisper`。
 
-也可以直接从 [Releases](https://github.com/Jayvinz/ytstudy/releases) 下载对应平台的预编译二进制（Linux / macOS / Windows，附 `checksums.txt`）。
+也可以直接从 [Releases](https://github.com/Jayvinz/study-on-youtube/releases) 下载对应平台的预编译二进制（Linux / macOS / Windows，附 `checksums.txt`）。
 
 ```bash
 go build -o ytstudy .              # Windows 生成 ytstudy.exe；发布构建可加 -ldflags "-X main.version=v0.9.0"

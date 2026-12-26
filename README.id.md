@@ -1,7 +1,7 @@
-# YT Study
+# Study on YouTube
 
-[![CI](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Jayvinz/ytstudy)](https://github.com/Jayvinz/ytstudy/releases)
+[![CI](https://github.com/Jayvinz/study-on-youtube/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/study-on-youtube/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Jayvinz/study-on-youtube)](https://github.com/Jayvinz/study-on-youtube/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Bahasa / Languages:** [简体中文](README.zh.md) | [English](README.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [العربية](README.ar.md) | [Русский](README.ru.md) | [ไทย](README.th.md) | Bahasa Indonesia
@@ -100,7 +100,7 @@ Mode transkrip di halaman belajar: **bahasa utama / asli / dwibahasa** (default 
 
 ## Menjalankan
 
-Server diimplementasikan dengan Go (`main.go` + `internal/`): hanya dua dependensi Go langsung (`modernc.org/sqlite` SQLite Go murni, `golang.org/x/crypto/scrypt`), tanpa CGO maupun Node. Frontend `public/` memakai ES Module native tanpa langkah build. Biner siap pakai untuk Linux / macOS / Windows tersedia di [Releases](https://github.com/Jayvinz/ytstudy/releases) (dengan `checksums.txt`).
+Server diimplementasikan dengan Go (`main.go` + `internal/`): hanya dua dependensi Go langsung (`modernc.org/sqlite` SQLite Go murni, `golang.org/x/crypto/scrypt`), tanpa CGO maupun Node. Frontend `public/` memakai ES Module native tanpa langkah build. Biner siap pakai untuk Linux / macOS / Windows tersedia di [Releases](https://github.com/Jayvinz/study-on-youtube/releases) (dengan `checksums.txt`).
 
 ```bash
 go build -o ytstudy .              # Windows menghasilkan ytstudy.exe; build rilis menambahkan -ldflags "-X main.version=v0.9.0"

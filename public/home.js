@@ -1,7 +1,7 @@
 import { esc, fmt, api, statusText, initPage, t, languageName } from './common.js';
 
 const session = await initPage();
-document.title = 'YT 精学';
+document.title = 'Study on YouTube';
 const heroSub = document.getElementById('hero-sub');
 if (heroSub) heroSub.textContent = t('home.heroSub', { lang: languageName(session.primaryLanguage || 'zh') });
 

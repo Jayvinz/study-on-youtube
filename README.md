@@ -1,7 +1,7 @@
-# YT Study
+# Study on YouTube
 
-[![CI](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Jayvinz/ytstudy)](https://github.com/Jayvinz/ytstudy/releases)
+[![CI](https://github.com/Jayvinz/study-on-youtube/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/study-on-youtube/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Jayvinz/study-on-youtube)](https://github.com/Jayvinz/study-on-youtube/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Languages:** [简体中文](README.zh.md) | English | [日本語](README.ja.md) | [한국어](README.ko.md) | [العربية](README.ar.md) | [Русский](README.ru.md) | [ไทย](README.th.md) | [Bahasa Indonesia](README.id.md)
@@ -106,7 +106,7 @@ Transcript modes on the study page: **primary language / original / bilingual** 
 
 ## Run
 
-Server implemented in Go (`main.go` + `internal/`): only two direct Go dependencies (`modernc.org/sqlite` pure Go SQLite, `golang.org/x/crypto/scrypt`), no CGO, no Node runtime requirement. Frontend `public/` uses native ES Modules without a build step. Prebuilt binaries for Linux / macOS / Windows are on [Releases](https://github.com/Jayvinz/ytstudy/releases) (with `checksums.txt`).
+Server implemented in Go (`main.go` + `internal/`): only two direct Go dependencies (`modernc.org/sqlite` pure Go SQLite, `golang.org/x/crypto/scrypt`), no CGO, no Node runtime requirement. Frontend `public/` uses native ES Modules without a build step. Prebuilt binaries for Linux / macOS / Windows are on [Releases](https://github.com/Jayvinz/study-on-youtube/releases) (with `checksums.txt`).
 
 ```bash
 go build -o ytstudy .              # Windows produces ytstudy.exe; release builds add -ldflags "-X main.version=v0.9.0"

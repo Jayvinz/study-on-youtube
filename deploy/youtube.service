@@ -1,5 +1,5 @@
 [Unit]
-Description=YT Study (YouTube deep-study service)
+Description=Study on YouTube (YouTube deep-study service)
 Documentation=file:///opt/youtube/README.md
 # 安装前先在仓库构建二进制：CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .
 After=network-online.target
