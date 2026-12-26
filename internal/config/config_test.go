@@ -1,0 +1,138 @@
+package config
+
+import (
+	"reflect"
+	"testing"
+)
+
+func envFrom(m map[string]string) Getenv {
+	return func(k string) (string, bool) {
+		v, ok := m[k]
+		return v, ok
+	}
+}
+
+func TestResolveProxies(t *testing.T) {
+	cases := []struct {
+		name string
+		env  map[string]string
+		want []string
+	}{
+		{"default", map[string]string{}, []string{"http://127.0.0.1:7890"}},
+		{"proxy wins", map[string]string{"PROXY": "socks5://127.0.0.1:1080", "HTTPS_PROXY": "http://x:1"}, []string{"socks5://127.0.0.1:1080"}},
+		{"proxy empty forces direct", map[string]string{"PROXY": "", "HTTPS_PROXY": "http://x:1"}, []string{}},
+		{"https proxy with list", map[string]string{"HTTPS_PROXY": "http://a:1, http://b:2"}, []string{"http://a:1", "http://b:2"}},
+		{"lowercase env", map[string]string{"https_proxy": "http://lower:1"}, []string{"http://lower:1"}},
+		{"all_proxy fallback", map[string]string{"ALL_PROXY": "socks5://c:3"}, []string{"socks5://c:3"}},
+	}
+	for _, c := range cases {
+		got := ResolveProxies(envFrom(c.env))
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %v want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestLoadDefaults(t *testing.T) {
+	cfg, err := Load(envFrom(map[string]string{}), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Host != "127.0.0.1" || cfg.Port != 8787 {
+		t.Fatalf("默认监听不对: %s:%d", cfg.Host, cfg.Port)
+	}
+	if cfg.FFmpeg != "ffmpeg" || cfg.YTDLP != "yt-dlp" {
+		t.Fatalf("默认工具不对: %s %s", cfg.FFmpeg, cfg.YTDLP)
+	}
+	if cfg.ASR.Provider != "siliconflow" || !cfg.ASR.LocalFallback || !cfg.ASR.LLMFix || cfg.ASR.LLMConcurrency != 2 {
+		t.Fatalf("默认 ASR 配置不对: %+v", cfg.ASR)
+	}
+	if cfg.ASR.Model != "small" || cfg.ASR.ComputeType != "int8" || cfg.ASR.FixBatch != 20 {
+		t.Fatalf("默认 ASR 模型配置不对: %+v", cfg.ASR)
+	}
+	sf := cfg.ASR.SiliconFlow
+	if sf.BaseURL != "https://api.siliconflow.cn/v1" || sf.Model != "XingChenAGI/Xing-Audio4.0-ASR-Preview" || sf.ChunkSec != 120 || sf.Concurrency != 2 || sf.MaxAttempts != 3 {
+		t.Fatalf("默认 SiliconFlow 配置不对: %+v", sf)
+	}
+	if cfg.TrustProxy || cfg.CookieSecure || cfg.AllowInsecureNoAuth || cfg.Auth.Enabled {
+		t.Fatal("布尔默认值应为 false")
+	}
+}
+
+func TestLoadOverrides(t *testing.T) {
+	root := t.TempDir()
+	env := map[string]string{
+		"HOST":                 "0.0.0.0",
+		"PORT":                 "9000",
+		"DATA_DIR":             root + "/data-x",
+		"PROXY":                "",
+		"FFMPEG":               "/usr/bin/ffmpeg",
+		"YTDLP_COOKIES":        "",
+		"ASR_PROVIDER":         " LOCAL ",
+		"ASR_LOCAL_FALLBACK":   "0",
+		"ASR_LLM_FIX":          "false",
+		"ASR_LLM_BATCH":        "3",
+		"LLM_CONCURRENCY":      "9",
+		"ASR_CHUNK_SEC":        "10",
+		"ASR_CONCURRENCY":      "0",
+		"ASR_MAX_ATTEMPTS":     "0",
+		"ASR_API_TIMEOUT_MS":   "1",
+		"ASR_THREADS":          "8",
+		"SILICONFLOW_BASE_URL": "https://example.test/v1///",
+		"ADMIN_PASSWORD":       "pw",
+		"TRUST_PROXY":          "1",
+		"COOKIE_SECURE":        "yes",
+	}
+	cfg, err := Load(envFrom(env), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Host != "0.0.0.0" || cfg.Port != 9000 || cfg.DataDir != root+"/data-x" {
+		t.Fatalf("基础配置不对: %+v", cfg)
+	}
+	if len(cfg.Proxies) != 0 {
+		t.Fatalf("PROXY 置空应强制直连: %v", cfg.Proxies)
+	}
+	if cfg.CookieFile != "" {
+		t.Fatalf("YTDLP_COOKIES 显式置空应禁用 cookies: %q", cfg.CookieFile)
+	}
+	if cfg.ASR.Provider != "local" || cfg.ASR.LocalFallback || cfg.ASR.LLMFix {
+		t.Fatalf("ASR provider/布尔覆盖不对: %+v", cfg.ASR)
+	}
+	if cfg.ASR.FixBatch != 5 || cfg.ASR.LLMConcurrency != 4 {
+		t.Fatalf("ASR 数值范围限制不对: batch=%d conc=%d", cfg.ASR.FixBatch, cfg.ASR.LLMConcurrency)
+	}
+	sf := cfg.ASR.SiliconFlow
+	// JS 的 `Number(v) || 默认值` 语义：0 会回落到默认值 2 / 3，再被上下限夹取
+	if sf.ChunkSec != 30 || sf.Concurrency != 2 || sf.MaxAttempts != 3 || sf.Timeout.Milliseconds() != 10000 {
+		t.Fatalf("SiliconFlow 范围限制不对: %+v", sf)
+	}
+	if sf.BaseURL != "https://example.test/v1" {
+		t.Fatalf("BaseURL 应去掉尾部斜杠: %q", sf.BaseURL)
+	}
+	if cfg.ASR.Threads != 8 || !cfg.Auth.Enabled || !cfg.TrustProxy || !cfg.CookieSecure {
+		t.Fatalf("其他配置不对: %+v", cfg)
+	}
+}
+
+func TestIsLoopbackHost(t *testing.T) {
+	for _, h := range []string{"127.0.0.1", "127.1.2.3", "localhost", "::1", "[::1]"} {
+		if !IsLoopbackHost(h) {
+			t.Errorf("%s 应视为回环", h)
+		}
+	}
+	for _, h := range []string{"0.0.0.0", "192.168.1.2", "::", "example.com", ""} {
+		if IsLoopbackHost(h) {
+			t.Errorf("%s 不应视为回环", h)
+		}
+	}
+}
+
+func TestMaskProxy(t *testing.T) {
+	if got := MaskProxy("http://user:pass@127.0.0.1:7890"); got != "http://***@127.0.0.1:7890" {
+		t.Fatalf("脱敏结果不对: %s", got)
+	}
+	if got := MaskProxy("socks5://127.0.0.1:1080"); got != "socks5://127.0.0.1:1080" {
+		t.Fatalf("无凭据不应改变: %s", got)
+	}
+}

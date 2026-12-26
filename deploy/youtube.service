@@ -1,6 +1,7 @@
 [Unit]
 Description=YT Study (YouTube deep-study service)
 Documentation=file:///opt/youtube/README.md
+# 安装前先在仓库构建二进制：CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=60
@@ -12,8 +13,8 @@ User=youtube
 Group=youtube
 WorkingDirectory=/opt/youtube
 EnvironmentFile=/etc/ytstudy/youtube.env
-# 路径按发行版调整：which node
-ExecStart=/usr/bin/node /opt/youtube/server.js
+# 二进制文件：/opt/youtube/ytstudy（普通静态二进制，无 CGO/Node 依赖）
+ExecStart=/opt/youtube/ytstudy
 
 # 进程退出自动重启；配合外部 /healthz 探测（见 README）
 Restart=on-failure

@@ -1,7 +1,7 @@
 data/
-node_modules/
 cookies.txt
 *.log
 bin/yt-dlp*
 .workbuddy/
-package-lock.json
+/ytstudy
+/ytstudy.exe
