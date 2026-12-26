@@ -1,4 +1,7 @@
-import { initSession } from './common.js';
+import { initPage, t } from './common.js';
+
+const session = await initPage();
+document.title = t('cookies.pageTitle');
 
 const statusEl = document.getElementById('cookie-status');
 const dropzone = document.getElementById('dropzone');
@@ -51,19 +54,23 @@ function addRow(key, value, cls) {
 function renderStatus(s) {
   statusEl.textContent = '';
   if (!s.exists) {
-    addRow('状态', badge('未上传 cookies', 'warn'));
-    addRow('说明', '尚未检测到 cookies 文件：新增任务会触发 YouTube 登录验证，请按下方指引导出并上传。');
+    addRow(t('cookies.statusLabel'), badge(t('cookies.badgeMissing'), 'warn'));
+    addRow(t('cookies.descLabel'), t('cookies.descMissing'));
     return;
   }
   const sum = s.summary || {};
   const loginOk = !!(sum.hasLogin && sum.youtube > 0);
-  addRow('状态', loginOk ? badge('已加载（含登录态）', 'ok') : badge('已加载，但缺少登录态', 'warn'));
-  addRow('更新时间', fmtTime(s.updatedAt));
-  addRow('文件大小', fmtSize(s.size));
+  addRow(t('cookies.statusLabel'), loginOk ? badge(t('cookies.badgeOk'), 'ok') : badge(t('cookies.badgeWarn'), 'warn'));
+  addRow(t('cookies.updatedAt'), fmtTime(s.updatedAt));
+  addRow(t('cookies.fileSize'), fmtSize(s.size));
   if (s.summary) {
-    addRow('内容', `共 ${sum.total} 条 cookie，其中 youtube.com ${sum.youtube} 条${sum.hasLogin ? '，含登录态' : '，未检测到登录态'}`);
+    addRow(t('cookies.content'), t('cookies.summary', {
+      total: sum.total,
+      youtube: sum.youtube,
+      login: sum.hasLogin ? t('cookies.hasLogin') : t('cookies.noLogin'),
+    }));
   }
-  if (s.file) addRow('文件路径', s.file, 'cookie-mono');
+  if (s.file) addRow(t('cookies.filePath'), s.file, 'cookie-mono');
 }
 
 // 本地预检：与后端一致，但只用于尽快给出提示，最终以后端校验为准
@@ -102,7 +109,7 @@ async function refreshStatus() {
     const data = await res.json();
     renderStatus(data);
   } catch (e) {
-    statusEl.textContent = `读取状态失败：${e.message}`;
+    statusEl.textContent = t('cookies.readFailed', { msg: e.message });
   }
 }
 
@@ -118,37 +125,41 @@ async function handleFile(file) {
   previewEl.hidden = true;
   showMsg('', '');
   if (file.size > 512 * 1024) {
-    showMsg('文件过大：cookies.txt 通常只有几 KB，请确认选的是导出的 cookie 文本文件', 'err');
+    showMsg(t('cookies.tooBig'), 'err');
     return;
   }
   let text;
   try {
     text = await file.text();
   } catch {
-    showMsg('读取文件失败，请重新选择', 'err');
+    showMsg(t('cookies.readFileFailed'), 'err');
     return;
   }
   const a = analyzeLocal(text);
   previewEl.hidden = false;
   previewEl.textContent = '';
   const title = document.createElement('div');
-  title.textContent = `已选择：${file.name}（${fmtSize(file.size)}）`;
+  title.textContent = t('cookies.selected', { name: file.name, size: fmtSize(file.size) });
   const detail = document.createElement('div');
   detail.className = 'cookie-mono';
-  detail.textContent = `共 ${a.total} 条 cookie，youtube.com ${a.youtube} 条，${a.hasLogin ? '检测到登录态' : '未检测到登录态'}`;
+  detail.textContent = t('cookies.localSummary', {
+    total: a.total,
+    youtube: a.youtube,
+    login: a.hasLogin ? t('cookies.detectedLogin') : t('cookies.notDetectedLogin'),
+  });
   previewEl.append(title, detail);
 
   if (!a.youtube) {
-    showMsg('文件中没有 youtube.com 的 cookie，请先在浏览器登录 YouTube 后再导出', 'err');
+    showMsg(t('cookies.noYoutube'), 'err');
     return;
   }
   if (!a.hasLogin) {
-    showMsg('文件中没有 YouTube 登录态 cookie（SID / LOGIN_INFO 等），请确认浏览器已登录 YouTube 后再导出', 'err');
+    showMsg(t('cookies.noLoginCookie'), 'err');
     return;
   }
   pendingContent = text;
   uploadBtn.disabled = false;
-  showMsg('预检通过，可以点击「上传并更新」', 'ok');
+  showMsg(t('cookies.precheckOk'), 'ok');
 }
 
 dropzone.addEventListener('click', () => fileInput.click());
@@ -183,7 +194,7 @@ window.addEventListener('drop', (e) => e.preventDefault());
 uploadBtn.addEventListener('click', async () => {
   if (!pendingContent) return;
   uploadBtn.disabled = true;
-  uploadBtn.textContent = '上传中…';
+  uploadBtn.textContent = t('cookies.uploading');
   showMsg('', '');
   try {
     const res = await fetch('/api/cookies', {
@@ -197,19 +208,18 @@ uploadBtn.addEventListener('click', async () => {
     }
     let data = {};
     try { data = await res.json(); } catch {}
-    if (!res.ok) throw new Error(data.error || `上传失败 (${res.status})`);
+    if (!res.ok) throw new Error(data.error || t('cookies.uploadFailed', { status: res.status }));
     pendingContent = null;
     fileInput.value = '';
     previewEl.hidden = true;
     renderStatus(data);
-    showMsg(`已更新 cookies（YouTube ${data.saved?.youtube ?? 0} 条，含登录态）。回到失败的任务点「重试」即可。`, 'ok');
+    showMsg(t('cookies.updated', { count: data.saved?.youtube ?? 0 }), 'ok');
   } catch (e) {
-    showMsg(e.message || '上传失败', 'err');
+    showMsg(e.message || t('cookies.uploadFailedGeneric'), 'err');
   } finally {
-    uploadBtn.textContent = '上传并更新';
+    uploadBtn.textContent = t('cookies.upload');
     uploadBtn.disabled = !pendingContent;
   }
 });
 
 refreshStatus();
-initSession();

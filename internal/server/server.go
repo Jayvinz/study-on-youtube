@@ -26,6 +26,7 @@ import (
 	"ytstudy/internal/config"
 	"ytstudy/internal/cookies"
 	"ytstudy/internal/executil"
+	"ytstudy/internal/lang"
 	"ytstudy/internal/pipeline"
 	"ytstudy/internal/store"
 	"ytstudy/internal/util"
@@ -151,6 +152,24 @@ func writeJSON(rw *respWriter, code int, data any, headers map[string]string) {
 
 func jsonError(rw *respWriter, code int, msg string) {
 	writeJSON(rw, code, map[string]string{"error": msg}, nil)
+}
+
+// jsonErrorCode 返回带稳定错误码的错误响应，前端据此做界面语言本地化。
+func jsonErrorCode(rw *respWriter, httpCode int, errCode, msg string) {
+	writeJSON(rw, httpCode, map[string]string{"error": msg, "code": errCode}, nil)
+}
+
+// PrimaryLanguage 返回当前生效的主语言：SQLite settings 优先，其次环境变量默认值，最后回退中文。
+func (s *Server) PrimaryLanguage() string {
+	if v, ok, err := s.store.GetSetting(lang.SettingPrimary); err == nil && ok {
+		if n := lang.Normalize(v); lang.Valid(n) {
+			return n
+		}
+	}
+	if n := lang.Normalize(s.cfg.PrimaryLanguage); lang.Valid(n) {
+		return n
+	}
+	return lang.Default
 }
 
 func (s *Server) isHTTPS(r *http.Request) bool {
@@ -326,17 +345,21 @@ func serveFile(rw *respWriter, r *http.Request, file string, cache bool) {
 
 // staticFiles 是 public/ 目录下允许直接访问的静态文件白名单。
 var staticFiles = map[string]bool{
-	"index.html":   true,
-	"study.html":   true,
-	"cookies.html": true,
-	"login.html":   true,
-	"login.js":     true,
-	"home.js":      true,
-	"study.js":     true,
-	"cookies.js":   true,
-	"common.js":    true,
-	"markdown.js":  true,
-	"style.css":    true,
+	"index.html":    true,
+	"study.html":    true,
+	"cookies.html":  true,
+	"login.html":    true,
+	"login.js":      true,
+	"home.js":       true,
+	"study.js":      true,
+	"cookies.js":    true,
+	"common.js":     true,
+	"markdown.js":   true,
+	"theme.js":      true,
+	"i18n.js":       true,
+	"settings.html": true,
+	"settings.js":   true,
+	"style.css":     true,
 }
 
 func (s *Server) serveStatic(rw *respWriter, r *http.Request, name string) {
@@ -370,7 +393,8 @@ type healthPayload struct {
 		Enabled       bool `json:"enabled"`
 		SetupRequired bool `json:"setupRequired"`
 	} `json:"auth"`
-	Queue pipeline.QueueStatus `json:"queue"`
+	Queue           pipeline.QueueStatus `json:"queue"`
+	PrimaryLanguage string               `json:"primaryLanguage"`
 }
 
 func (s *Server) checkExecutable(cmd string, args ...string) bool {
@@ -421,6 +445,7 @@ func (s *Server) healthPayload() healthPayload {
 	p.Auth.Enabled = s.AuthEnabled()
 	p.Auth.SetupRequired = s.SetupRequired()
 	p.Queue = s.mgr.QueueStatus()
+	p.PrimaryLanguage = s.PrimaryLanguage()
 	return p
 }
 
@@ -446,7 +471,7 @@ func isPublicRoute(pathname, method string) bool {
 	if pathname == "/api/logout" && method == http.MethodPost {
 		return true
 	}
-	if read && (pathname == "/style.css" || pathname == "/common.js" || pathname == "/login.js") {
+	if read && (pathname == "/style.css" || pathname == "/common.js" || pathname == "/login.js" || pathname == "/theme.js" || pathname == "/i18n.js") {
 		return true
 	}
 	return false
@@ -518,7 +543,13 @@ func (s *Server) route(rw *respWriter, r *http.Request) {
 
 	// ── 登录 / 会话 ──
 	if pathname == "/api/session" && method == http.MethodGet {
-		out := map[string]any{"authEnabled": authEnabled, "authed": authed}
+		out := map[string]any{
+			"authEnabled":            authEnabled,
+			"authed":                 authed,
+			"primaryLanguage":        s.PrimaryLanguage(),
+			"defaultPrimaryLanguage": s.cfg.PrimaryLanguage,
+			"languages":              lang.All(),
+		}
 		if authEnabled {
 			out["setupRequired"] = setupRequired
 			if setupRequired && sess != nil {
@@ -553,6 +584,16 @@ func (s *Server) route(rw *respWriter, r *http.Request) {
 			return
 		}
 		serveFile(rw, r, filepath.Join(s.cfg.Root, "public", "login.html"), false)
+		return
+	}
+
+	// ── 设置 ──
+	if pathname == "/settings" && read {
+		serveFile(rw, r, filepath.Join(s.cfg.Root, "public", "settings.html"), false)
+		return
+	}
+	if pathname == "/api/settings/language" && method == http.MethodPost {
+		s.handleSetLanguage(rw, r)
 		return
 	}
 
@@ -597,7 +638,7 @@ func (s *Server) route(rw *respWriter, r *http.Request) {
 		}
 		videoID := ExtractVideoID(jsString(body["url"]))
 		if videoID == "" {
-			jsonError(rw, 400, "无法识别 YouTube 链接，请输入视频 URL 或 11 位视频 ID")
+			jsonErrorCode(rw, 400, "invalid_url", "无法识别 YouTube 链接，请输入视频 URL 或 11 位视频 ID")
 			return
 		}
 		id := util.RandomHex(5)
@@ -830,19 +871,19 @@ func urlQueryEscape(s string) string {
 
 func (s *Server) handleLogin(rw *respWriter, r *http.Request) {
 	if !s.AuthEnabled() {
-		jsonError(rw, 400, "未启用登录保护，无需登录")
+		jsonErrorCode(rw, 400, "login_disabled", "未启用登录保护，无需登录")
 		return
 	}
 	ip := s.clientIP(r)
 	lim := s.limiter.Check(ip)
 	if lim.Locked {
 		rw.Header().Set("Retry-After", strconv.FormatInt(lim.RetryAfterSec, 10))
-		jsonError(rw, 429, fmt.Sprintf("尝试次数过多，请 %d 分钟后再试", (lim.RetryAfterSec+59)/60))
+		writeJSON(rw, 429, map[string]any{"code": "login_rate_limited", "error": fmt.Sprintf("尝试次数过多，请 %d 分钟后再试", (lim.RetryAfterSec+59)/60), "retryAfter": (lim.RetryAfterSec + 59) / 60}, nil)
 		return
 	}
 	body, err := readBody(r)
 	if err != nil {
-		jsonError(rw, 400, err.Error())
+		jsonErrorCode(rw, 400, "bad_request", err.Error())
 		return
 	}
 	username := strings.TrimSpace(jsString(body["username"]))
@@ -852,10 +893,10 @@ func (s *Server) handleLogin(rw *respWriter, r *http.Request) {
 		after := s.limiter.Check(ip)
 		if after.Locked {
 			rw.Header().Set("Retry-After", strconv.FormatInt(after.RetryAfterSec, 10))
-			jsonError(rw, 429, "账号或密码错误次数过多，已暂时锁定，请稍后再试")
+			writeJSON(rw, 429, map[string]any{"code": "login_locked", "error": "账号或密码错误次数过多，已暂时锁定，请稍后再试", "retryAfter": (after.RetryAfterSec + 59) / 60}, nil)
 			return
 		}
-		jsonError(rw, 401, "账号或密码错误")
+		jsonErrorCode(rw, 401, "login_invalid", "账号或密码错误")
 		return
 	}
 	s.limiter.Succeed(ip)
@@ -866,30 +907,34 @@ func (s *Server) handleLogin(rw *respWriter, r *http.Request) {
 
 func (s *Server) handleSetup(rw *respWriter, r *http.Request) {
 	if !s.AuthEnabled() {
-		jsonError(rw, 400, "未启用登录保护，无需设置")
+		jsonErrorCode(rw, 400, "setup_disabled", "未启用登录保护，无需设置")
 		return
 	}
 	token := auth.ParseCookies(r.Header.Get("Cookie"))[sessionCookie]
 	if token == "" || s.sessions.Get(token) == nil {
-		jsonError(rw, 401, "请先登录")
+		jsonErrorCode(rw, 401, "login_required", "请先登录")
 		return
 	}
 	if !s.creds.NeedsSetup() {
-		jsonError(rw, 409, auth.ErrAlreadyInitialized.Error())
+		jsonErrorCode(rw, 409, "setup_already_done", auth.ErrAlreadyInitialized.Error())
 		return
 	}
 	body, err := readBody(r)
 	if err != nil {
-		jsonError(rw, 400, err.Error())
+		jsonErrorCode(rw, 400, "bad_request", err.Error())
 		return
 	}
 	if err := s.creds.Setup(jsString(body["username"]), jsString(body["password"])); err != nil {
 		var ve *auth.ValidationError
 		switch {
 		case errors.As(err, &ve):
-			jsonError(rw, 400, err.Error())
+			code := ve.Code
+			if code == "" {
+				code = "setup_invalid"
+			}
+			jsonErrorCode(rw, 400, code, err.Error())
 		case errors.Is(err, auth.ErrAlreadyInitialized):
-			jsonError(rw, 409, err.Error())
+			jsonErrorCode(rw, 409, "setup_already_done", err.Error())
 		default:
 			jsonError(rw, 500, err.Error())
 		}
@@ -899,6 +944,43 @@ func (s *Server) handleSetup(rw *respWriter, r *http.Request) {
 	s.sessions.DestroyAllExcept(token)
 	log.Printf("[auth] 管理员账号已初始化：%s", s.creds.Username())
 	writeJSON(rw, 200, map[string]any{"ok": true, "username": s.creds.Username()}, nil)
+}
+
+func (s *Server) handleSetLanguage(rw *respWriter, r *http.Request) {
+	body, err := readBody(r)
+	if err != nil {
+		jsonErrorCode(rw, 400, "bad_request", err.Error())
+		return
+	}
+	raw := strings.TrimSpace(jsString(body["primaryLanguage"]))
+	if raw == "" {
+		if v, ok := body["language"]; ok {
+			raw = strings.TrimSpace(jsString(v))
+		}
+	}
+	if raw == "" {
+		if err := s.store.DeleteSettings(lang.SettingPrimary); err != nil {
+			jsonError(rw, 500, "保存主语言失败："+err.Error())
+			return
+		}
+	} else {
+		code := lang.Normalize(raw)
+		if !lang.Valid(code) {
+			jsonErrorCode(rw, 400, "invalid_language", "不支持的主语言："+raw)
+			return
+		}
+		if err := s.store.SetSettings(map[string]string{lang.SettingPrimary: code}); err != nil {
+			jsonError(rw, 500, "保存主语言失败："+err.Error())
+			return
+		}
+	}
+	cur := s.PrimaryLanguage()
+	log.Printf("[settings] 主语言已更新为 %s", cur)
+	writeJSON(rw, 200, map[string]any{
+		"ok":                     true,
+		"primaryLanguage":        cur,
+		"defaultPrimaryLanguage": s.cfg.PrimaryLanguage,
+	}, nil)
 }
 
 func (s *Server) handleCookiesPost(rw *respWriter, r *http.Request) {

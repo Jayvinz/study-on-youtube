@@ -27,7 +27,10 @@ const (
 var ErrAlreadyInitialized = errors.New("已完成初始设置，无需重复设置")
 
 // ValidationError 表示初始设置的账号或密码不合规。
-type ValidationError struct{ Msg string }
+type ValidationError struct {
+	Msg  string
+	Code string
+}
 
 func (e *ValidationError) Error() string { return e.Msg }
 
@@ -160,19 +163,19 @@ func (c *Credentials) Setup(username, password string) error {
 func validateSetup(username, password string) error {
 	n := utf8.RuneCountInString(username)
 	if n < 2 || n > 32 {
-		return &ValidationError{Msg: "账号长度需为 2–32 个字符"}
+		return &ValidationError{Msg: "账号长度需为 2–32 个字符", Code: "invalid_username_length"}
 	}
 	for _, r := range username {
 		if unicode.IsSpace(r) || unicode.IsControl(r) {
-			return &ValidationError{Msg: "账号不能包含空白或控制字符"}
+			return &ValidationError{Msg: "账号不能包含空白或控制字符", Code: "invalid_username_chars"}
 		}
 	}
 	pn := utf8.RuneCountInString(password)
 	if pn < 6 || pn > 128 {
-		return &ValidationError{Msg: "密码长度需为 6–128 个字符"}
+		return &ValidationError{Msg: "密码长度需为 6–128 个字符", Code: "invalid_password_length"}
 	}
 	if password == DefaultPassword {
-		return &ValidationError{Msg: "新密码不能与默认密码相同"}
+		return &ValidationError{Msg: "新密码不能与默认密码相同", Code: "password_is_default"}
 	}
 	return nil
 }

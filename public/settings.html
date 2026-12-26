@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>设置 · YT 精学</title>
+  <link rel="icon" href="data:,">
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/">📺 YT 精学</a>
+    <span class="brand-sub" data-i18n="app.tagline">看视频 · 先预习 · 再测验 · 同步笔记</span>
+    <span class="topbar-right">
+      <span id="topbar-controls" class="topbar-controls"></span>
+      <a class="nav-link" href="/cookies" data-i18n="nav.cookies">Cookie 管理</a>
+      <a class="nav-link" href="/" data-i18n="nav.back">← 返回列表</a>
+      <span id="auth-slot" class="auth-slot"></span>
+    </span>
+  </header>
+  <main id="app" class="cookie-page settings-page">
+    <section class="hero">
+      <h1 data-i18n="settings.title">设置</h1>
+      <p data-i18n="settings.subtitle">配置全局主语言；页面语言与外观可在右上角随时切换。</p>
+    </section>
+
+    <section class="cookie-card">
+      <h2 data-i18n="settings.primaryHeading">主语言</h2>
+      <label class="field-label" for="primary-language" data-i18n="settings.primaryLabel">主语言（内容语言）</label>
+      <div class="settings-row">
+        <select id="primary-language" class="settings-select"></select>
+        <button id="save-primary" class="primary" type="button" data-i18n="settings.save">保存</button>
+      </div>
+      <p class="settings-help" data-i18n="settings.primaryHelp">用于新任务的翻译、预习文稿与测验题生成，也是页面默认界面语言的初始值；对已生成的历史任务不追溯修改。</p>
+      <div id="primary-msg" class="ok-text" role="status"></div>
+      <p id="primary-current" class="settings-current"></p>
+    </section>
+
+    <section class="cookie-card">
+      <h2 data-i18n="settings.uiHeading">界面语言与外观</h2>
+      <p class="settings-help" data-i18n="settings.uiHelp">界面语言与白天/黑夜/系统模式可在任意页面右上角切换，仅对当前浏览器生效。</p>
+    </section>
+  </main>
+  <script type="module" src="/settings.js"></script>
+</body>
+</html>

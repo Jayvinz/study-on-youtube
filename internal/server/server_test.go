@@ -716,3 +716,64 @@ func TestInsecureNoAuthBypass(t *testing.T) {
 		t.Fatalf("healthz auth.enabled 应为 false: %s", data)
 	}
 }
+
+func TestPrimaryLanguageSessionAndSettings(t *testing.T) {
+	e := newTestServer(t, map[string]string{"PRIMARY_LANGUAGE": "ja"})
+
+	// 未登录也可读取主语言与语言列表（登录页据此本地化）
+	resp, data := e.do("GET", "/api/session", "", "")
+	m := decodeJSON(t, data)
+	if resp.StatusCode != 200 || m["primaryLanguage"] != "ja" || m["defaultPrimaryLanguage"] != "ja" {
+		t.Fatalf("session 主语言不对: %d %s", resp.StatusCode, data)
+	}
+	langs, _ := m["languages"].([]any)
+	if len(langs) != 8 {
+		t.Fatalf("应返回 8 种受支持语言: %s", data)
+	}
+	// 公共静态资源（界面文案与主题初始化脚本）无需登录即可访问
+	for _, staticPath := range []string{"/theme.js", "/i18n.js", "/common.js"} {
+		resp, _ = e.do("GET", staticPath, "", "")
+		if resp.StatusCode != 200 {
+			t.Fatalf("公共资源 %s 应可访问: %d", staticPath, resp.StatusCode)
+		}
+	}
+
+	// 未登录不能修改主语言
+	resp, _ = e.do("POST", "/api/settings/language", `{"primaryLanguage":"ko"}`, "")
+	if resp.StatusCode != 401 {
+		t.Fatalf("未登录修改主语言应 401: %d", resp.StatusCode)
+	}
+
+	cookie := e.login()
+	// 非法语言
+	resp, data = e.do("POST", "/api/settings/language", `{"primaryLanguage":"fr"}`, cookie)
+	if resp.StatusCode != 400 || decodeJSON(t, data)["code"] != "invalid_language" {
+		t.Fatalf("不支持的语言应 400: %d %s", resp.StatusCode, data)
+	}
+
+	// 合法修改：DB 覆盖 env
+	resp, data = e.do("POST", "/api/settings/language", `{"primaryLanguage":"ko"}`, cookie)
+	if resp.StatusCode != 200 || decodeJSON(t, data)["primaryLanguage"] != "ko" {
+		t.Fatalf("修改主语言失败: %d %s", resp.StatusCode, data)
+	}
+	resp, data = e.do("GET", "/api/session", "", cookie)
+	if decodeJSON(t, data)["primaryLanguage"] != "ko" {
+		t.Fatalf("session 应反映新主语言: %s", data)
+	}
+	// healthz 暴露主语言
+	_, data = e.do("GET", "/healthz", "", "")
+	if decodeJSON(t, data)["primaryLanguage"] != "ko" {
+		t.Fatalf("healthz 应返回主语言: %s", data)
+	}
+	// 设置页可访问
+	resp, data = e.do("GET", "/settings", "", cookie)
+	if resp.StatusCode != 200 || !strings.Contains(string(data), `id="primary-language"`) {
+		t.Fatalf("设置页应可访问: %d", resp.StatusCode)
+	}
+
+	// 置空恢复环境变量默认值
+	resp, data = e.do("POST", "/api/settings/language", `{"primaryLanguage":""}`, cookie)
+	if resp.StatusCode != 200 || decodeJSON(t, data)["primaryLanguage"] != "ja" {
+		t.Fatalf("清空设置应回退 env 默认: %d %s", resp.StatusCode, data)
+	}
+}

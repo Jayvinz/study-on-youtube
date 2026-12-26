@@ -1,3 +1,8 @@
+import { initPage, t } from './common.js';
+
+const session = await initPage();
+document.title = t('login.pageTitle');
+
 const loginForm = document.getElementById('login-form');
 const loginTip = document.getElementById('login-tip');
 const userInput = document.getElementById('login-username');
@@ -41,29 +46,52 @@ async function submitJSON(url, payload) {
   });
   let data = {};
   try { data = await res.json(); } catch {}
-  if (!res.ok) throw new Error(data.error || `请求失败 (${res.status})`);
+  if (!res.ok) {
+    const err = new Error(data.error || t('common.requestFailed', { status: res.status }));
+    err.code = data.code || '';
+    err.data = data;
+    throw err;
+  }
   return data;
 }
 
-// 页面加载时确认是否已登录默认凭据、等待完成一次性设置
-(async () => {
-  try {
-    const res = await fetch('/api/session');
-    if (!res.ok) return;
-    const s = await res.json();
-    if (s.setupRequired) {
-      if (s.setupPending) {
-        showSetup();
-      } else {
-        loginTip.textContent = `首次使用：默认账号 ${DEFAULT_USERNAME}，默认密码 ${DEFAULT_PASSWORD}，登录后需设置新的账号和密码。`;
-        userInput.value = DEFAULT_USERNAME;
-        passInput.focus();
-      }
-    } else if (s.authEnabled) {
-      passInput.focus();
+function setupErrorText(err) {
+  switch (err.code) {
+    case 'invalid_username_length': return t('setup.errUsernameLen');
+    case 'invalid_username_chars': return t('setup.errUsernameChars');
+    case 'invalid_password_length': return t('setup.errPasswordLen');
+    case 'password_is_default': return t('setup.errPasswordDefault');
+    case 'setup_already_done': return t('setup.errAlready');
+    case 'setup_disabled': return t('setup.errDisabled');
+    default: return err.message || t('common.requestFailed', { status: 400 });
+  }
+}
+
+function loginErrorText(err) {
+  switch (err.code) {
+    case 'login_invalid': return t('login.errInvalid');
+    case 'login_rate_limited':
+    case 'login_locked': {
+      const minutes = (err.data && err.data.retryAfter) || 1;
+      return err.code === 'login_locked' ? t('login.errLocked') : t('login.errRateLimited', { minutes });
     }
-  } catch {}
-})();
+    case 'login_disabled': return t('login.errDisabled');
+    default: return err.message || t('login.errInvalid');
+  }
+}
+
+// 页面加载时确认是否已登录默认凭据、等待完成一次性设置
+if (session.setupRequired) {
+  if (session.setupPending) {
+    showSetup();
+  } else {
+    loginTip.textContent = t('login.defaultTip', { user: DEFAULT_USERNAME, pass: DEFAULT_PASSWORD });
+    userInput.value = DEFAULT_USERNAME;
+    passInput.focus();
+  }
+} else if (session.authEnabled) {
+  passInput.focus();
+}
 
 loginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -72,21 +100,21 @@ loginForm.addEventListener('submit', async (e) => {
   if (!username || !password) return;
   loginErr.textContent = '';
   loginBtn.disabled = true;
-  loginBtn.textContent = '登录中…';
+  loginBtn.textContent = t('login.submitting');
   try {
     const data = await submitJSON('/api/login', { username, password });
     if (data.needsSetup) {
       loginBtn.disabled = false;
-      loginBtn.textContent = '登录';
+      loginBtn.textContent = t('login.submit');
       showSetup();
       return;
     }
     location.href = nextUrl();
   } catch (ex) {
-    loginErr.textContent = ex.message;
+    loginErr.textContent = loginErrorText(ex);
     passInput.select();
     loginBtn.disabled = false;
-    loginBtn.textContent = '登录';
+    loginBtn.textContent = t('login.submit');
   }
 });
 
@@ -97,38 +125,38 @@ setupForm.addEventListener('submit', async (e) => {
   const confirm = setupConfirm.value;
   setupErr.textContent = '';
   if (username.length < 2 || username.length > 32) {
-    setupErr.textContent = '账号长度需为 2–32 个字符';
+    setupErr.textContent = t('setup.errUsernameLen');
     setupUser.focus();
     return;
   }
   if (/\s/.test(username)) {
-    setupErr.textContent = '账号不能包含空白字符';
+    setupErr.textContent = t('setup.errUsernameChars');
     setupUser.focus();
     return;
   }
   if (password.length < 6 || password.length > 128) {
-    setupErr.textContent = '密码长度需为 6–128 个字符';
+    setupErr.textContent = t('setup.errPasswordLen');
     setupPass.focus();
     return;
   }
   if (password === DEFAULT_PASSWORD) {
-    setupErr.textContent = '新密码不能与默认密码相同';
+    setupErr.textContent = t('setup.errPasswordDefault');
     setupPass.focus();
     return;
   }
   if (password !== confirm) {
-    setupErr.textContent = '两次输入的密码不一致';
+    setupErr.textContent = t('setup.errPasswordMismatch');
     setupConfirm.focus();
     return;
   }
   setupBtn.disabled = true;
-  setupBtn.textContent = '保存中…';
+  setupBtn.textContent = t('setup.saving');
   try {
     await submitJSON('/api/setup', { username, password });
     location.href = nextUrl();
   } catch (ex) {
-    setupErr.textContent = ex.message;
+    setupErr.textContent = setupErrorText(ex);
     setupBtn.disabled = false;
-    setupBtn.textContent = '保存并进入';
+    setupBtn.textContent = t('setup.submit');
   }
 });

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"ytstudy/internal/lang"
 	"ytstudy/internal/llm"
 	"ytstudy/internal/store"
 	"ytstudy/internal/util"
@@ -224,14 +225,15 @@ func validateFixResult(raw json.RawMessage, items []Segment) []Segment {
 	return cand
 }
 
-// ── 翻译为简体中文 ──
+// ── 翻译为配置的主语言 ──
 
-func (m *Manager) translateSegments(ctx context.Context, segments []Segment, srcLang string, onProgress func(float64)) ([]Segment, error) {
+func (m *Manager) translateSegments(ctx context.Context, segments []Segment, srcLang, targetLang string, onProgress func(float64)) ([]Segment, error) {
 	const batchSize = 50
-	lang := srcLang
-	if lang == "" {
-		lang = "未知"
+	langLabel := srcLang
+	if langLabel == "" {
+		langLabel = "未知"
 	}
+	target := lang.MustInfo(targetLang)
 	results, err := runBatches(ctx, segments, batchSize, m.cfg.ASR.LLMConcurrency, func(bctx context.Context, b batch[Segment]) ([]Segment, error) {
 		type line struct {
 			I int    `json:"i"`
@@ -243,22 +245,21 @@ func (m *Manager) translateSegments(ctx context.Context, segments []Segment, src
 		}
 		payload, _ := json.Marshal(map[string]any{"lines": lines})
 		msgs := []llm.Message{
-			{Role: "system", Content: fmt.Sprintf("你是专业字幕翻译。把给出的每条字幕（源语言：%s）翻译成自然、准确、口语化的简体中文。不要合并、拆分或省略任何一条。只输出 JSON：{\"lines\":[{\"i\":编号,\"zh\":\"译文\"}]}。", lang)},
+			{Role: "system", Content: fmt.Sprintf("你是专业字幕翻译。把给出的每条字幕（源语言：%s）翻译成自然、准确、口语化的%s（%s）。不要合并、拆分或省略任何一条。只输出 JSON：{\"lines\":[{\"i\":编号,\"text\":\"译文\"}]}。", langLabel, target.EnglishName, target.NativeName)},
 			{Role: "user", Content: string(payload)},
 		}
 		raw, err := m.llm.ChatJSON(bctx, msgs, llm.Options{MaxTokens: 16000, Temperature: 0.2})
 		if err != nil {
 			return nil, err
 		}
-		zhMap := parseTranslateResult(raw)
+		textMap := parseTranslateResult(raw)
 		out := make([]Segment, len(b.items))
 		for i, s := range b.items {
-			zh := zhMap[i]
-			text := zh
+			text := textMap[i]
 			if text == "" {
 				text = s.Text
 			}
-			// orig 保留原文（LLM 修正后、翻译前），供学习页「英文/中英」字幕切换使用
+			// orig 保留原文（LLM 修正后、翻译前），供学习页「原文/双语」字幕切换使用
 			out[i] = Segment{Start: s.Start, End: s.End, Text: text, Orig: s.Text}
 		}
 		return out, nil
@@ -291,9 +292,12 @@ func parseTranslateResult(raw json.RawMessage) map[int]string {
 		return out
 	}
 	// I 用指针：模型漏写编号时保持 nil 并跳过，避免零值 0 覆盖第 0 条字幕。
+	// 译文兼容 text（新）/ zh（旧任务与旧测试）/ t 三种字段名。
 	type trItem struct {
-		I  *jsNum          `json:"i"`
-		Zh json.RawMessage `json:"zh"`
+		I    *jsNum          `json:"i"`
+		Text json.RawMessage `json:"text"`
+		Zh   json.RawMessage `json:"zh"`
+		T    json.RawMessage `json:"t"`
 	}
 	for _, r := range list {
 		var item trItem
@@ -303,8 +307,14 @@ func parseTranslateResult(raw json.RawMessage) map[int]string {
 		if item.I == nil || !item.I.isInt() {
 			continue
 		}
-		zh := strings.TrimSpace(jsRawString(item.Zh))
-		out[int(item.I.float())] = zh
+		val := strings.TrimSpace(jsRawString(item.Text))
+		if val == "" {
+			val = strings.TrimSpace(jsRawString(item.Zh))
+		}
+		if val == "" {
+			val = strings.TrimSpace(jsRawString(item.T))
+		}
+		out[int(item.I.float())] = val
 	}
 	return out
 }
@@ -335,6 +345,27 @@ func isChineseLang(lang string, segments []Segment) bool {
 		}
 	}
 	return float64(cjk)/float64(len(runes)) > 0.25
+}
+
+// matchesPrimaryLang 判断 ASR 识别出的语言是否就是当前主语言（相同则跳过翻译）。
+// 检测语言为空时：主语言为中文沿用汉字占比启发式；其他主语言视为需要翻译。
+func matchesPrimaryLang(primary, detected string, segments []Segment) bool {
+	if lang.Normalize(primary) == "zh" {
+		return isChineseLang(detected, segments)
+	}
+	if strings.TrimSpace(detected) == "" {
+		return false
+	}
+	return lang.Matches(primary, detected)
+}
+
+// outputLanguageRule 生成「全部用某语言输出」的 prompt 约束。
+func outputLanguageRule(primary string) string {
+	info := lang.MustInfo(primary)
+	if info.Code == "en" {
+		return "全部用英语（English）撰写；专业术语可使用英文原名。"
+	}
+	return fmt.Sprintf("全部用%s（%s）撰写；专业术语可保留英文原名并附%s说明。", info.EnglishName, info.NativeName, info.NativeName)
 }
 
 func fmtTime(sec float64) string {
@@ -406,7 +437,7 @@ type Doc struct {
 	Thumbnail string       `json:"thumbnail"`
 }
 
-func (m *Manager) generateDoc(ctx context.Context, title, author string, duration int, chapters []store.Chapter, segments []Segment) (*Doc, error) {
+func (m *Manager) generateDoc(ctx context.Context, title, author string, duration int, chapters []store.Chapter, segments []Segment, primaryLang string) (*Doc, error) {
 	chapterLines := "（无章节信息，请依据字幕内容自行划分）"
 	if len(chapters) > 0 {
 		lines := make([]string, len(chapters))
@@ -421,7 +452,8 @@ func (m *Manager) generateDoc(ctx context.Context, title, author string, duratio
 	}
 	want = min(max(want, 4), 8)
 
-	prompt := fmt.Sprintf(`根据下面的 YouTube 视频信息和带时间戳的中文字幕稿，写一份中文「预习文稿」：学习者在看视频前阅读，就能抓住主线、关键概念与看点，并带着问题观看。
+	info := lang.MustInfo(primaryLang)
+	prompt := fmt.Sprintf(`根据下面的 YouTube 视频信息和带时间戳的字幕稿，写一份%s（%s）「预习文稿」：学习者在看视频前阅读，就能抓住主线、关键概念与看点，并带着问题观看。
 
 视频标题：%s
 作者：%s
@@ -438,9 +470,9 @@ func (m *Manager) generateDoc(ctx context.Context, title, author string, duratio
 要求：
 1. 共 %d 个 section，严格按视频时间顺序；time 必须是秒数（整数），尽量对齐上面给出的章节起点或字幕时间。
 2. 每个 section 的 points 给 2-4 条；terms 给 1-4 个该部分最值得先认识的概念（没有可不给）；question 给 1 个思考题。
-3. 全部用简体中文；专业术语可保留英文原名并附中文。
+3. %s
 4. 只总结字幕稿里出现的内容，不要编造视频之外的事实。`,
-		title, author, fmtTime(float64(duration)), chapterLines, transcriptText(segments), want)
+		info.EnglishName, info.NativeName, title, author, fmtTime(float64(duration)), chapterLines, transcriptText(segments), want, outputLanguageRule(primaryLang))
 
 	msgs := []llm.Message{
 		{Role: "system", Content: "你是资深视频学习教练，擅长把长视频浓缩成高质量的课前预习材料。只输出 JSON 对象，不要 markdown 代码块。"},
@@ -451,7 +483,7 @@ func (m *Manager) generateDoc(ctx context.Context, title, author string, duratio
 		return nil, err
 	}
 	durationCap := max(10, duration)
-	doc, err := parseDocResult(raw, durationCap)
+	doc, err := parseDocResultLang(raw, durationCap, info.Heading)
 	if err != nil {
 		return nil, err
 	}
@@ -459,6 +491,10 @@ func (m *Manager) generateDoc(ctx context.Context, title, author string, duratio
 }
 
 func parseDocResult(raw json.RawMessage, durationCap int) (*Doc, error) {
+	return parseDocResultLang(raw, durationCap, lang.Heading(lang.Default))
+}
+
+func parseDocResultLang(raw json.RawMessage, durationCap int, defaultHeading string) (*Doc, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &top); err != nil {
 		return nil, errors.New("预习文稿生成失败：模型未返回有效章节")
@@ -483,7 +519,7 @@ func parseDocResult(raw json.RawMessage, durationCap int) (*Doc, error) {
 		}
 		heading := strings.TrimSpace(jsRawString(s.Heading))
 		if heading == "" {
-			heading = "要点"
+			heading = defaultHeading
 		}
 		t := math.Round(s.Time.orZero())
 		if t < 0 {
@@ -551,14 +587,19 @@ type Quiz struct {
 	Questions []QuizQuestion `json:"questions"`
 }
 
-func (m *Manager) generateQuiz(ctx context.Context, segments []Segment) (*Quiz, error) {
-	prompt := fmt.Sprintf(`根据下面的视频字幕稿，出 6 道中文单选题（若字幕内容确实很少，可少出几道），考查对核心概念、原理和逻辑的理解，不要考细枝末节，不要照抄原句。
+func (m *Manager) generateQuiz(ctx context.Context, segments []Segment, primaryLang string) (*Quiz, error) {
+	info := lang.MustInfo(primaryLang)
+	prompt := fmt.Sprintf(`根据下面的视频字幕稿，出 6 道%s（%s）单选题（若字幕内容确实很少，可少出几道），考查对核心概念、原理和逻辑的理解，不要考细枝末节，不要照抄原句。
 
 输出 JSON 结构：
 {"questions":[{"question":"题干","options":["选项A","选项B","选项C","选项D"],"answer":正确选项下标(0-3 的整数),"explanation":"为什么选这个、其他选项错在哪"}]}
 
+要求：
+1. 题干、选项、解析全部用%s（%s）撰写。
+2. 只考字幕稿中出现的内容，不要编造视频之外的事实。
+
 字幕稿：
-%s`, transcriptText(segments))
+%s`, info.EnglishName, info.NativeName, info.EnglishName, info.NativeName, transcriptText(segments))
 	msgs := []llm.Message{
 		{Role: "system", Content: "你是严谨的测验出题人。只输出 JSON 对象，不要 markdown 代码块。"},
 		{Role: "user", Content: prompt},

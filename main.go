@@ -27,6 +27,7 @@ import (
 	"ytstudy/internal/auth"
 	"ytstudy/internal/cli"
 	"ytstudy/internal/config"
+	"ytstudy/internal/lang"
 	"ytstudy/internal/llm"
 	"ytstudy/internal/pipeline"
 	"ytstudy/internal/server"
@@ -151,6 +152,7 @@ func serve() int {
 		llmURL = "-"
 	}
 	fmt.Printf("LLM: %s @ %s\n", llmModel, llmURL)
+	fmt.Printf("主语言: %s (%s)（可用 PRIMARY_LANGUAGE 或设置页调整）\n", lang.NativeName(srv.PrimaryLanguage()), srv.PrimaryLanguage())
 	if len(cfg.Proxies) > 0 {
 		masked := make([]string, len(cfg.Proxies))
 		for i, p := range cfg.Proxies {
