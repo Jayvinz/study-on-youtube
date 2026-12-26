@@ -29,7 +29,10 @@ type cmdOpts struct {
 	IncludeStderr bool          // 成功时把 stderr 拼在 stdout 之后
 }
 
-var reErrorLine = regexp.MustCompile(`(?i)ERROR`)
+var (
+	reErrorLine = regexp.MustCompile(`(?i)ERROR`)
+	reNewline   = regexp.MustCompile(`\r?\n`)
+)
 
 // runCmd 运行外部命令并返回 stdout（失败时返回可读错误信息）。
 func runCmd(ctx context.Context, cmd string, args []string, opts cmdOpts) (string, error) {
@@ -82,7 +85,7 @@ func runCmd(ctx context.Context, cmd string, args []string, opts cmdOpts) (strin
 			raw = out.String()
 		}
 		lines := make([]string, 0)
-		for _, l := range regexp.MustCompile(`\r?\n`).Split(raw, -1) {
+		for _, l := range reNewline.Split(raw, -1) {
 			if t := strings.TrimSpace(l); t != "" {
 				lines = append(lines, t)
 			}

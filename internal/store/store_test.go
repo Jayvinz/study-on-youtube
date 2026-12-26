@@ -232,6 +232,61 @@ func TestMigrateOldDatabase(t *testing.T) {
 	}
 }
 
+// 新库建表即包含 favorite 列，不需要依赖后续 ALTER 迁移。
+func TestNewDatabaseSchemaHasFavorite(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir, filepath.Join(dir, "media"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	hasFav, err := hasColumn(st.db, "tasks", "favorite")
+	if err != nil || !hasFav {
+		t.Fatalf("新库 tasks 表应直接包含 favorite 列: has=%v err=%v", hasFav, err)
+	}
+}
+
+func TestUpdateTaskIfStatus(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir, filepath.Join(dir, "media"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.CreateTask("c1", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "dQw4w9WgXcQ", "t", ""); err != nil {
+		t.Fatal(err)
+	}
+	// queued → running：条件匹配，应更新成功
+	ok, err := st.UpdateTaskIfStatus("c1", []string{"running", "queued"}, map[string]any{"status": "running", "stage": "获取视频信息"})
+	if err != nil || !ok {
+		t.Fatalf("状态匹配时应更新成功: ok=%v err=%v", ok, err)
+	}
+	// running → ready
+	ok, err = st.UpdateTaskIfStatus("c1", []string{"running", "queued"}, map[string]any{"status": "ready", "progress": 100})
+	if err != nil || !ok {
+		t.Fatalf("running 应可置为 ready: ok=%v err=%v", ok, err)
+	}
+	// 已 ready 的任务再尝试按 running/queued 条件更新为 cancelled：必须不生效
+	ok, err = st.UpdateTaskIfStatus("c1", []string{"running", "queued"}, map[string]any{"status": "cancelled"})
+	if err != nil || ok {
+		t.Fatalf("状态不匹配时不应更新: ok=%v err=%v", ok, err)
+	}
+	got, _ := st.GetTask("c1")
+	if got.Status != "ready" || got.Progress != 100 {
+		t.Fatalf("ready 状态不应被覆盖: %+v", got)
+	}
+	// 不存在的任务 / 空参数
+	if ok, err := st.UpdateTaskIfStatus("missing", []string{"running"}, map[string]any{"status": "error"}); err != nil || ok {
+		t.Fatalf("不存在的任务应返回 false: ok=%v err=%v", ok, err)
+	}
+	if ok, err := st.UpdateTaskIfStatus("c1", nil, map[string]any{"status": "error"}); err != nil || ok {
+		t.Fatalf("空状态列表应返回 false: ok=%v err=%v", ok, err)
+	}
+	if ok, err := st.UpdateTaskIfStatus("c1", []string{"ready"}, map[string]any{"not_a_column": 1}); err != nil || ok {
+		t.Fatalf("无有效字段应返回 false: ok=%v err=%v", ok, err)
+	}
+}
+
 func TestSettings(t *testing.T) {
 	dir := t.TempDir()
 	st, err := Open(dir, filepath.Join(dir, "media"))

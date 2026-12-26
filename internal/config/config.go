@@ -2,6 +2,7 @@
 package config
 
 import (
+	"context"
 	"math"
 	"os"
 	"os/exec"
@@ -183,22 +184,9 @@ func firstMatch(re *regexp.Regexp, s string) string {
 }
 
 func probeRuntimeVersion(name string) string {
-	cmd := exec.Command(name, "--version")
-	done := make(chan struct{})
-	var out []byte
-	var err error
-	go func() {
-		out, err = cmd.Output()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		return ""
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, name, "--version").Output()
 	if err != nil {
 		return ""
 	}

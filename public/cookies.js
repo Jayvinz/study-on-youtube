@@ -73,8 +73,12 @@ function analyzeLocal(text) {
   let hasLogin = false;
   for (const raw of String(text || '').split(/\r?\n/)) {
     const line = raw.trim();
-    if (!line || line.startsWith('#')) continue;
-    const parts = raw.split('\t');
+    if (!line) continue;
+    // Netscape 导出里的 HttpOnly cookie 行带 `#HttpOnly_` 前缀，属于有效行而非注释
+    let cookieLine = line;
+    if (line.startsWith('#HttpOnly_')) cookieLine = line.slice('#HttpOnly_'.length);
+    else if (line.startsWith('#')) continue;
+    const parts = cookieLine.split('\t');
     if (parts.length < 7) continue;
     const domain = String(parts[0] || '').trim().toLowerCase();
     const name = String(parts[5] || '').trim();

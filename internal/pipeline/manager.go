@@ -285,15 +285,13 @@ func (m *Manager) runTask(ctx context.Context, id string) {
 		if ctx.Err() != nil || errors.Is(err, errAborted) {
 			log.Printf("[pipeline] task cancelled %s （阶段「%s」已运行 %s，总耗时 %s）",
 				id, stageName, secStr(time.Since(stageStart)), secStr(time.Since(totalStart)))
-			latest, _ := m.store.GetTaskRow(id)
-			if latest != nil && (latest.Status == "running" || latest.Status == "queued") {
-				_ = m.store.UpdateTask(id, map[string]any{"status": "cancelled", "stage": "已取消", "error": nil})
-			}
+			_, _ = m.store.UpdateTaskIfStatus(id, []string{"running", "queued"}, map[string]any{"status": "cancelled", "stage": "已取消", "error": nil})
 			return
 		}
 		log.Printf("[pipeline] task failed %s %s （阶段「%s」已运行 %s，总耗时 %s）",
 			id, err.Error(), stageName, secStr(time.Since(stageStart)), secStr(time.Since(totalStart)))
-		_ = m.store.UpdateTask(id, map[string]any{"status": "error", "error": friendlyError(err)})
+		// 条件更新：任务若已被取消/删除，不把状态覆盖回 error
+		_, _ = m.store.UpdateTaskIfStatus(id, []string{"running", "queued"}, map[string]any{"status": "error", "error": friendlyError(err)})
 		return
 	}
 	d := time.Since(stageStart)
@@ -559,13 +557,22 @@ func (m *Manager) process(ctx context.Context, id string, row *store.TaskRow, di
 	if err != nil {
 		return err
 	}
-	return upd(map[string]any{
+	// 收尾条件更新：仅当任务仍处于活动状态时才置为 ready；若恰好在收尾前被取消/删除，
+	// 不覆盖 cancelled 状态，并按取消处理。
+	done, err := m.store.UpdateTaskIfStatus(id, []string{"running", "queued"}, map[string]any{
 		"quiz_json": string(quizJSON),
 		"status":    "ready",
 		"stage":     "完成",
 		"progress":  100,
 		"error":     nil,
 	})
+	if err != nil {
+		return err
+	}
+	if !done && ctx.Err() != nil {
+		return errAborted
+	}
+	return nil
 }
 
 func metaSubtitles(meta *ytMeta) map[string]json.RawMessage {

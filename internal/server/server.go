@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -63,7 +64,6 @@ var (
 	reTaskNotes    = regexp.MustCompile(`^/api/tasks/([a-f0-9]+)/notes$`)
 	reTaskRetry    = regexp.MustCompile(`^/api/tasks/([a-f0-9]+)/retry$`)
 	reStudyPage    = regexp.MustCompile(`^/study/[a-f0-9]+/?$`)
-	reStaticName   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	reMediaExt     = regexp.MustCompile(`(?i)\.(jpe?g|png|webp)$`)
 	reVideoURL     = regexp.MustCompile(`(?:youtu\.be/|[?&]v=|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{11})(?:[?&#/]|$)`)
 	reVideoIDOnly  = regexp.MustCompile(`^[A-Za-z0-9_-]{11}$`)
@@ -324,8 +324,23 @@ func serveFile(rw *respWriter, r *http.Request, file string, cache bool) {
 	_, _ = io.Copy(rw, f)
 }
 
+// staticFiles 是 public/ 目录下允许直接访问的静态文件白名单。
+var staticFiles = map[string]bool{
+	"index.html":   true,
+	"study.html":   true,
+	"cookies.html": true,
+	"login.html":   true,
+	"login.js":     true,
+	"home.js":      true,
+	"study.js":     true,
+	"cookies.js":   true,
+	"common.js":    true,
+	"markdown.js":  true,
+	"style.css":    true,
+}
+
 func (s *Server) serveStatic(rw *respWriter, r *http.Request, name string) {
-	if strings.Contains(name, "..") || !reStaticName.MatchString(name) {
+	if !staticFiles[name] {
 		jsonError(rw, 404, "not found")
 		return
 	}
@@ -441,9 +456,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rw := &respWriter{ResponseWriter: w}
 	defer func() {
 		if rec := recover(); rec != nil {
-			log.Printf("[server] panic: %v", rec)
+			log.Printf("[server] panic: %v\n%s", rec, debug.Stack())
 			if !rw.wrote {
-				jsonError(rw, 500, fmt.Sprintf("%v", rec))
+				jsonError(rw, 500, "服务器内部错误")
 			}
 		}
 	}()
@@ -649,7 +664,8 @@ func (s *Server) route(rw *respWriter, r *http.Request) {
 		wasActive := row.Status == "running" || row.Status == "queued"
 		s.mgr.CancelTask(m[1])
 		if wasActive {
-			if err := s.store.UpdateTask(m[1], map[string]any{"status": "cancelled", "stage": "已取消", "error": nil}); err != nil {
+			// 条件更新：仅当任务仍处于活动状态时写入 cancelled，避免覆盖刚好完成的状态
+			if _, err := s.store.UpdateTaskIfStatus(m[1], []string{"running", "queued"}, map[string]any{"status": "cancelled", "stage": "已取消", "error": nil}); err != nil {
 				jsonError(rw, 500, err.Error())
 				return
 			}
