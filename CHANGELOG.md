@@ -2,7 +2,7 @@
 
 本文件记录项目的显著变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [v0.10.0] - 2026-12-26
 
 ### 新增
 
@@ -51,4 +51,5 @@
 - SiliconFlow `Retry-After` 等待时间设置上限（30 秒），避免超长等待。
 - 修正过时界面/文档文案（预习文稿不再配图/抽帧）。
 
+[v0.10.0]: https://github.com/Jayvinz/study-on-youtube/releases/tag/v0.10.0
 [v0.9.0]: https://github.com/Jayvinz/study-on-youtube/releases/tag/v0.9.0

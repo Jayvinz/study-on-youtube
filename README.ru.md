@@ -103,7 +103,7 @@ yt-dlp метаданные/главы/превью (cookies + JS-среда д�
 Сервер реализован на Go (`main.go` + `internal/`): всего две прямые зависимости (`modernc.org/sqlite` — чистый Go SQLite, `golang.org/x/crypto/scrypt`), без CGO и без Node. Фронтенд `public/` использует нативные ES-модули без сборки. Готовые сборки для Linux / macOS / Windows — в [Releases](https://github.com/Jayvinz/study-on-youtube/releases) (с `checksums.txt`).
 
 ```bash
-go build -o ytstudy .              # в Windows создаёт ytstudy.exe; релизные сборки добавляют -ldflags "-X main.version=v0.9.0"
+go build -o ytstudy .              # в Windows создаёт ytstudy.exe; релизные сборки добавляют -ldflags "-X main.version=v0.10.0"
 ./ytstudy                          # по умолчанию http://127.0.0.1:8787
 ./ytstudy version                  # показать версию
 ./ytstudy reset-auth               # очистить сохранённые учётные данные администратора (при следующем запуске вернутся начальные)
