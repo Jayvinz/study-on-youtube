@@ -55,7 +55,10 @@ func newTestServer(t *testing.T, extraEnv map[string]string) *testEnv {
 		t.Fatal(err)
 	}
 	mgr := pipeline.NewManager(&cfg, st, llm.New(cfg.LLM))
-	srv := New(&cfg, st, mgr)
+	srv, err := New(&cfg, st, mgr)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ts := httptest.NewServer(srv)
 	t.Cleanup(func() {
 		ts.Close()
@@ -102,7 +105,7 @@ func (e *testEnv) do(method, path, body, cookie string) (*http.Response, []byte)
 
 func (e *testEnv) login() string {
 	e.t.Helper()
-	resp, data := e.do("POST", "/api/login", `{"password":"test-secret-password"}`, "")
+	resp, data := e.do("POST", "/api/login", `{"username":"admin","password":"test-secret-password"}`, "")
 	if resp.StatusCode != 200 {
 		e.t.Fatalf("登录失败: %d %s", resp.StatusCode, data)
 	}
@@ -166,7 +169,7 @@ func TestAuthGateAndPublicRoutes(t *testing.T) {
 		t.Fatalf("session 接口应公开: %d", resp.StatusCode)
 	}
 	m := decodeJSON(t, data)
-	if m["authEnabled"] != true || m["authed"] != false {
+	if m["authEnabled"] != true || m["authed"] != false || m["setupRequired"] != false {
 		t.Fatalf("session 返回不对: %v", m)
 	}
 	// /healthz 免登录（yt-dlp/ffmpeg 不存在 → 503，但结构完整）
@@ -248,8 +251,8 @@ func TestSecurityHeadersAndStaticWhitelist(t *testing.T) {
 func TestLoginLogoutAndRateLimit(t *testing.T) {
 	e := newTestServer(t, nil)
 	// 错误密码
-	resp, data := e.do("POST", "/api/login", `{"password":"wrong"}`, "")
-	if resp.StatusCode != 401 || decodeJSON(t, data)["error"] != "密码错误" {
+	resp, data := e.do("POST", "/api/login", `{"username":"admin","password":"wrong"}`, "")
+	if resp.StatusCode != 401 || decodeJSON(t, data)["error"] != "账号或密码错误" {
 		t.Fatalf("错误密码应 401: %d %s", resp.StatusCode, data)
 	}
 	// 非法 JSON
@@ -258,7 +261,7 @@ func TestLoginLogoutAndRateLimit(t *testing.T) {
 		t.Fatalf("非法 JSON 应 400: %d", resp.StatusCode)
 	}
 	// 正确密码 → 会话 Cookie 属性
-	resp, _ = e.do("POST", "/api/login", `{"password":"test-secret-password"}`, "")
+	resp, _ = e.do("POST", "/api/login", `{"username":"admin","password":"test-secret-password"}`, "")
 	if resp.StatusCode != 200 {
 		t.Fatalf("登录应成功: %d", resp.StatusCode)
 	}
@@ -275,7 +278,7 @@ func TestLoginLogoutAndRateLimit(t *testing.T) {
 
 	resp, data = e.do("GET", "/api/session", "", "yt_session="+token)
 	m := decodeJSON(t, data)
-	if m["authed"] != true || m["authEnabled"] != true {
+	if m["authed"] != true || m["authEnabled"] != true || m["username"] != "admin" {
 		t.Fatalf("登录后 session 应为 authed: %v", m)
 	}
 	// 已登录访问 /login 应跳回首页
@@ -296,12 +299,12 @@ func TestLoginLogoutAndRateLimit(t *testing.T) {
 	// 连续 5 次错误密码 → 锁定的 429 与 Retry-After
 	e2 := newTestServer(t, nil)
 	for i := 0; i < 4; i++ {
-		resp, _ := e2.do("POST", "/api/login", `{"password":"wrong"}`, "")
+		resp, _ := e2.do("POST", "/api/login", `{"username":"admin","password":"wrong"}`, "")
 		if resp.StatusCode != 401 {
 			t.Fatalf("第 %d 次错误应 401: %d", i+1, resp.StatusCode)
 		}
 	}
-	resp, data = e2.do("POST", "/api/login", `{"password":"wrong"}`, "")
+	resp, data = e2.do("POST", "/api/login", `{"username":"admin","password":"wrong"}`, "")
 	if resp.StatusCode != 429 {
 		t.Fatalf("第 5 次错误应 429: %d %s", resp.StatusCode, data)
 	}
@@ -309,7 +312,7 @@ func TestLoginLogoutAndRateLimit(t *testing.T) {
 		t.Fatal("429 应带 Retry-After")
 	}
 	// 锁定期间即使密码正确也拒绝
-	resp, _ = e2.do("POST", "/api/login", `{"password":"test-secret-password"}`, "")
+	resp, _ = e2.do("POST", "/api/login", `{"username":"admin","password":"test-secret-password"}`, "")
 	if resp.StatusCode != 429 {
 		t.Fatalf("锁定期间应仍 429: %d", resp.StatusCode)
 	}
@@ -541,8 +544,139 @@ func TestTrustProxyHTTPSAndCookieSecure(t *testing.T) {
 	if resp.Header.Get("Strict-Transport-Security") != "max-age=15552000" {
 		t.Fatalf("HTTPS 请求应下发 HSTS: %v", resp.Header)
 	}
-	resp, _ = e.do("POST", "/api/login", `{"password":"test-secret-password"}`, "")
+	resp, _ = e.do("POST", "/api/login", `{"username":"admin","password":"test-secret-password"}`, "")
 	if !strings.Contains(resp.Header.Get("Set-Cookie"), "; Secure") {
 		t.Fatalf("COOKIE_SECURE=1 时 Cookie 应带 Secure: %s", resp.Header.Get("Set-Cookie"))
+	}
+}
+
+func TestDefaultCredentialsAndForcedSetup(t *testing.T) {
+	e := newTestServer(t, map[string]string{"ADMIN_PASSWORD": ""})
+
+	resp, data := e.do("GET", "/api/session", "", "")
+	m := decodeJSON(t, data)
+	if resp.StatusCode != 200 || m["authEnabled"] != true || m["authed"] != false || m["setupRequired"] != true {
+		t.Fatalf("默认应启用登录且等待首次设置: %d %s", resp.StatusCode, data)
+	}
+	if _, ok := m["setupPending"]; ok {
+		t.Fatalf("未登录时不应返回 setupPending: %s", data)
+	}
+
+	// 登录页应包含账号、密码与首次设置表单
+	resp, data = e.do("GET", "/login", "", "")
+	if resp.StatusCode != 200 || !strings.Contains(string(data), `id="login-username"`) || !strings.Contains(string(data), `id="setup-form"`) {
+		t.Fatalf("登录页应包含账号输入与设置表单: %d", resp.StatusCode)
+	}
+
+	// 错误凭据
+	resp, data = e.do("POST", "/api/login", `{"username":"admin","password":"wrong"}`, "")
+	if resp.StatusCode != 401 || decodeJSON(t, data)["error"] != "账号或密码错误" {
+		t.Fatalf("错误密码应 401: %d %s", resp.StatusCode, data)
+	}
+
+	// 默认账号 admin + 默认密码 123abc 登录成功，但需完成一次性设置
+	resp, data = e.do("POST", "/api/login", `{"username":"admin","password":"123abc"}`, "")
+	if resp.StatusCode != 200 || decodeJSON(t, data)["needsSetup"] != true {
+		t.Fatalf("默认凭据登录应要求设置: %d %s", resp.StatusCode, data)
+	}
+	cookie := ""
+	for _, c := range resp.Header.Values("Set-Cookie") {
+		if strings.HasPrefix(c, sessionCookie+"=") {
+			cookie = strings.SplitN(c, ";", 2)[0]
+		}
+	}
+	if cookie == "" {
+		t.Fatal("默认凭据登录后应下发会话 Cookie")
+	}
+
+	// 设置完成前，受保护页面与接口仍不可用
+	resp, data = e.do("GET", "/api/tasks", "", cookie)
+	if resp.StatusCode != 401 || decodeJSON(t, data)["error"] != "请先完成初始账号密码设置" {
+		t.Fatalf("未完成设置时 API 应 401: %d %s", resp.StatusCode, data)
+	}
+	resp, _ = e.do("GET", "/", "", cookie)
+	if resp.StatusCode != 302 || !strings.HasPrefix(resp.Header.Get("Location"), "/login?next=") {
+		t.Fatalf("未完成设置时页面应跳回登录页: %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	resp, data = e.do("GET", "/api/session", "", cookie)
+	m = decodeJSON(t, data)
+	if m["authed"] != false || m["setupRequired"] != true || m["setupPending"] != true {
+		t.Fatalf("待设置会话的 session 返回不对: %s", data)
+	}
+	resp, data = e.do("GET", "/login", "", cookie)
+	if resp.StatusCode != 200 || !strings.Contains(string(data), `id="setup-form"`) {
+		t.Fatalf("待设置会话访问登录页应返回设置页面: %d", resp.StatusCode)
+	}
+
+	// 未登录不能调用设置接口
+	resp, _ = e.do("POST", "/api/setup", `{"username":"teacher","password":"newpass123"}`, "")
+	if resp.StatusCode != 401 {
+		t.Fatalf("未登录设置应 401: %d", resp.StatusCode)
+	}
+
+	// 非法输入校验
+	badCases := []string{
+		`{"username":"a","password":"newpass123"}`,
+		`{"username":"ab","password":"short"}`,
+		`{"username":"ab","password":"123abc"}`,
+		`{"username":"ab cd","password":"newpass123"}`,
+	}
+	for _, body := range badCases {
+		resp, data = e.do("POST", "/api/setup", body, cookie)
+		if resp.StatusCode != 400 {
+			t.Fatalf("非法设置输入应 400: %s → %d %s", body, resp.StatusCode, data)
+		}
+	}
+
+	// 合法设置
+	resp, data = e.do("POST", "/api/setup", `{"username":"teacher","password":"newpass123"}`, cookie)
+	if resp.StatusCode != 200 || decodeJSON(t, data)["username"] != "teacher" {
+		t.Fatalf("设置新账号密码失败: %d %s", resp.StatusCode, data)
+	}
+	resp, data = e.do("GET", "/api/session", "", cookie)
+	m = decodeJSON(t, data)
+	if m["authed"] != true || m["setupRequired"] != false || m["username"] != "teacher" {
+		t.Fatalf("设置后会话应完全登录: %s", data)
+	}
+	resp, _ = e.do("GET", "/api/tasks", "", cookie)
+	if resp.StatusCode != 200 {
+		t.Fatalf("设置后受保护接口应可访问: %d", resp.StatusCode)
+	}
+	resp, data = e.do("POST", "/api/setup", `{"username":"other","password":"newpass456"}`, cookie)
+	if resp.StatusCode != 409 {
+		t.Fatalf("重复设置应 409: %d %s", resp.StatusCode, data)
+	}
+
+	// 默认凭据失效，新凭据可登录
+	e.do("POST", "/api/logout", "", cookie)
+	for _, body := range []string{
+		`{"username":"admin","password":"123abc"}`,
+		`{"username":"teacher","password":"123abc"}`,
+		`{"username":"admin","password":"newpass123"}`,
+	} {
+		resp, _ = e.do("POST", "/api/login", body, "")
+		if resp.StatusCode != 401 {
+			t.Fatalf("旧/错误凭据应被拒绝: %s → %d", body, resp.StatusCode)
+		}
+	}
+	resp, data = e.do("POST", "/api/login", `{"username":"teacher","password":"newpass123"}`, "")
+	if resp.StatusCode != 200 || decodeJSON(t, data)["needsSetup"] != false {
+		t.Fatalf("新凭据应可直接登录: %d %s", resp.StatusCode, data)
+	}
+}
+
+func TestInsecureNoAuthBypass(t *testing.T) {
+	e := newTestServer(t, map[string]string{"ADMIN_PASSWORD": "", "ALLOW_INSECURE_NO_AUTH": "1"})
+	resp, data := e.do("GET", "/api/session", "", "")
+	m := decodeJSON(t, data)
+	if resp.StatusCode != 200 || m["authEnabled"] != false || m["authed"] != true {
+		t.Fatalf("ALLOW_INSECURE_NO_AUTH=1 应免登录: %d %s", resp.StatusCode, data)
+	}
+	if resp, _ := e.do("GET", "/", "", ""); resp.StatusCode != 200 {
+		t.Fatalf("免登录时首页应 200: %d", resp.StatusCode)
+	}
+	resp, data = e.do("GET", "/healthz", "", "")
+	if h := decodeJSON(t, data); h["auth"].(map[string]any)["enabled"] != false {
+		t.Fatalf("healthz auth.enabled 应为 false: %s", data)
 	}
 }

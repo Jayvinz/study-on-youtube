@@ -185,6 +185,17 @@ func (s *SessionStore) Destroy(token string) {
 	delete(s.sessions, token)
 }
 
+// DestroyAllExcept 销毁除 keep 之外的全部会话（凭据变更后使其他登录失效）。
+func (s *SessionStore) DestroyAllExcept(keep string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for token := range s.sessions {
+		if token != keep {
+			delete(s.sessions, token)
+		}
+	}
+}
+
 // LoginLimiter 同一 IP 连续失败达上限后锁定。
 type LoginLimiter struct {
 	maxFails int

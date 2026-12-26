@@ -231,3 +231,36 @@ func TestMigrateOldDatabase(t *testing.T) {
 		t.Fatalf("Ping 失败: %v", err)
 	}
 }
+
+func TestSettings(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir, filepath.Join(dir, "media"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	if v, ok, err := st.GetSetting("missing"); err != nil || ok || v != "" {
+		t.Fatalf("不存在的设置项应返回未找到: %q %v %v", v, ok, err)
+	}
+	if err := st.SetSettings(map[string]string{"admin_username": "admin", "admin_initialized": "0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSettings(map[string]string{"admin_username": "teacher", "admin_password_hash": "scrypt$aa$bb"}); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok, err := st.GetSetting("admin_username"); err != nil || !ok || v != "teacher" {
+		t.Fatalf("设置项应可更新: %q %v %v", v, ok, err)
+	}
+	if v, ok, err := st.GetSetting("admin_initialized"); err != nil || !ok || v != "0" {
+		t.Fatalf("未涉及的设置项应保留: %q %v %v", v, ok, err)
+	}
+	if err := st.DeleteSettings("admin_username", "admin_password_hash", "admin_initialized"); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"admin_username", "admin_password_hash", "admin_initialized"} {
+		if _, ok, err := st.GetSetting(k); err != nil || ok {
+			t.Fatalf("设置项 %s 应已删除: ok=%v err=%v", k, ok, err)
+		}
+	}
+}

@@ -15,10 +15,20 @@
   <main class="login-wrap">
     <form id="login-form" class="login-card">
       <h1>管理员登录</h1>
-      <p class="login-tip">输入管理员密码后继续。未配置密码时仅允许本机访问。</p>
+      <p class="login-tip" id="login-tip">输入管理员账号和密码后继续。</p>
+      <input id="login-username" type="text" name="username" placeholder="管理员账号" autocomplete="username" autocapitalize="none" spellcheck="false" required>
       <input id="login-password" type="password" name="password" placeholder="管理员密码" autocomplete="current-password" required>
       <div id="login-error" class="error-text"></div>
       <button type="submit" class="primary" id="login-btn">登录</button>
+    </form>
+    <form id="setup-form" class="login-card" hidden>
+      <h1>首次使用：设置账号和密码</h1>
+      <p class="login-tip">当前使用的是初始账号密码。请设置新的管理员账号和密码，完成后默认密码将失效。</p>
+      <input id="setup-username" type="text" name="username" placeholder="新账号（2–32 个字符）" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <input id="setup-password" type="password" name="password" placeholder="新密码（6–128 个字符）" autocomplete="new-password" required>
+      <input id="setup-confirm" type="password" name="confirm" placeholder="确认新密码" autocomplete="new-password" required>
+      <div id="setup-error" class="error-text"></div>
+      <button type="submit" class="primary" id="setup-btn">保存并进入</button>
     </form>
   </main>
   <script type="module" src="/login.js"></script>
