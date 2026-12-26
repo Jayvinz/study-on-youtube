@@ -4,24 +4,48 @@
 [![Release](https://img.shields.io/github/v/release/Jayvinz/ytstudy)](https://github.com/Jayvinz/ytstudy/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
+**语言 / Languages:** 简体中文 | [English](README.en.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [العربية](README.ar.md) | [Русский](README.ru.md) | [ไทย](README.th.md) | [Bahasa Indonesia](README.id.md)
+
 把 YouTube 视频变成可预习、可测验、可记笔记的个人精学工作台：输入视频链接后自动在服务端完成
 
 - 通过 yt-dlp（cookies + JS 运行时）获取视频信息（标题、时长、章节、封面）与最佳音轨
 - 只下载最佳音轨（m4a 优先），**完全不下载视频文件**；ffmpeg 转成 16k 单声道音频
 - 语音识别（ASR）生成带时间戳的分段：默认 SiliconFlow 云端分片识别（失败自动回退本地 faster-whisper 兜底，CPU int8、默认 `small` 模型），保留实验性的 ModelScope 创空间调用器
-- LLM 修正识别错误/同音字/标点（可关闭），非中文内容再由 LLM 翻译为简体中文
-- 生成中文预习文稿（含章节、要点、术语、思考题，纯文字，不再从原视频截图）
-- 生成 6 道中文单选测验题及解析
+- LLM 修正识别错误/同音字/标点（可关闭），内容不是主语言时再由 LLM 翻译为主语言（默认中文）
+- 用主语言生成预习文稿（含章节、要点、术语、思考题，纯文字，不配图）
+- 用主语言生成 6 道单选测验题及解析
 
 不依赖 YouTube 自带字幕；预习文稿不配图，因此管线不需要下载视频文件。学习页内嵌 YouTube IFrame Player 播放器做播放/跳转，字幕与文稿全部来自服务端管线；笔记支持 Markdown 实时预览并自动保存，可插入当前时间戳；支持宽屏/全屏切换；运行中的任务可随时停止（取消）或删除。首页任务列表支持分页（默认每页 20 条，`page`/`limit` 参数）与收藏（每张卡片 ☆/★，学习页标题处也可切换），顶部「★ 收藏的精读」（`/?fav=1`）可单独分页查看收藏任务；收藏状态保存在 SQLite（旧库自动迁移加列，不丢已有数据）。
 
+## 主语言与国际化（8 种语言）
+
+主语言（翻译目标、预习文稿、测验题、页面默认界面语言）**默认中文**，可在「设置」页或 `PRIMARY_LANGUAGE` 环境变量中配置；界面文案与项目文档也提供 8 种语言，并支持白天/黑夜/系统外观切换。
+
+| 代码 | 语言 | 文字方向 |
+|---|---|---|
+| `zh`（默认） | 中文 | LTR |
+| `en` | English | LTR |
+| `ja` | 日本語 | LTR |
+| `ko` | 한국어 | LTR |
+| `ar` | العربية | **RTL** |
+| `ru` | Русский | LTR |
+| `th` | ไทย | LTR |
+| `id` | Bahasa Indonesia | LTR |
+
+- **主语言（内容语言）**：`PRIMARY_LANGUAGE`（默认 `zh`）提供初始默认值；管理员也可以登录后在「设置」页（`/settings`）随时修改，保存到 SQLite `settings` 表并**立即生效**（数据库优先于环境变量；接口 `POST /api/settings/language`，请求体 `{"primaryLanguage":"ja"}`，传空字符串恢复环境变量默认值）。新任务按当前主语言翻译、生成预习文稿与测验题；已在运行的任务在开始时固定主语言；历史任务内容不变，点「重试」会按当前主语言重新生成。`/api/session` 与 `/healthz` 会返回当前 `primaryLanguage` 及受支持语言列表。
+- **界面语言**：页面默认语言跟随主语言；任意页面右上角提供语言下拉开关（8 种语言，按各语言本地名称显示），选择结果保存于当前浏览器（`localStorage`），仅覆盖界面文案，不改变内容主语言；清除该覆盖后重新跟随主语言。切换为阿拉伯语时页面自动变为从右到左（RTL）布局。
+- **外观模式**：任意页面右上角提供「跟随系统 / 白天 / 黑夜」切换，保存于 `localStorage`，首屏加载即生效避免闪烁；跟随系统时响应系统配色变化。
+- **项目文档**：README 提供上述 8 种语言版本（见文首语言导航）；主语言配置项与部署模板 `deploy/youtube.env.example` 已包含 `PRIMARY_LANGUAGE`。
+
 ## 功能截图
+
+以下截图均来自实际运行的服务，展示真实任务与真实生成内容。
 
 **首页：贴入链接，一键开始精学**
 
-![首页：贴入 YouTube 链接开始精学，任务列表展示封面、标题、频道、时长与状态，支持收藏](docs/screenshots/01-home.jpg)
+![首页：贴入 YouTube 链接开始精学，任务列表展示封面、标题、频道、时长与状态，支持收藏，右上角可切换界面语言与外观](docs/screenshots/01-home.jpg)
 
-贴入 YouTube 链接点「开始精学」，服务端自动完成识别、修正、翻译与内容生成；列表卡片展示封面、标题、频道、时长与任务状态，支持分页与 ☆/★ 收藏。
+贴入 YouTube 链接点「开始精学」，服务端自动完成识别、修正、翻译与内容生成；列表卡片展示封面、标题、频道、时长与任务状态，支持分页与 ☆/★ 收藏；右上角可随时切换界面语言与外观模式。
 
 **学习页：视频、预习文稿、笔记同屏**
 
@@ -29,18 +53,35 @@
 
 左侧内嵌播放器，右侧「预习文稿 / 字幕 / 测验」三个 Tab 随时切换；底部「我的笔记」支持 Markdown、插入当前视频时间戳、预览与自动保存。
 
-**字幕：带时间戳的中英双语字幕**
+**字幕：带时间戳的双语字幕**
 
-![字幕：中英双语带时间戳分段，支持中文/英文/中英三档切换，点击任意一句跳转到对应位置](docs/screenshots/03-subtitles.jpg)
+![字幕：双语带时间戳分段，支持主语言/原文/双语三档切换，点击任意一句跳转到对应位置](docs/screenshots/03-subtitles.jpg)
 
-不依赖 YouTube 自带字幕：ASR 识别 + LLM 修正 + 翻译生成带时间戳的分段字幕，支持**中文 / 英文 / 中英**三档切换，点击任意一句即可跳转到视频对应位置。
+不依赖 YouTube 自带字幕：ASR 识别 + LLM 修正 + 翻译生成带时间戳的分段字幕，支持**主语言 / 原文 / 双语**三档切换，点击任意一句即可跳转到视频对应位置。
 
 **测验：学完即测，检验理解**
 
-![测验：基于视频内容自动生成的中文单选题及选项](docs/screenshots/04-quiz.jpg)
+![测验：基于视频内容自动生成的主语言单选题及选项](docs/screenshots/04-quiz.jpg)
 
-基于视频内容自动生成 6 道中文单选题（附解析），边看边测，检验是否真正读懂。
+基于视频内容自动生成 6 道主语言单选题（附解析），边看边测，检验是否真正读懂。
 
+**多语言界面：一键切换 8 种语言**
+
+![英文界面首页：导航、按钮与状态文案全部切换为英文，真实任务列表保持不变](docs/screenshots/05-english.jpg)
+
+页面右上角提供界面语言开关（中文 / English / 日本語 / 한국어 / العربية / Русский / ไทย / Bahasa Indonesia，默认跟随主语言），切换只影响当前浏览器界面文案，不改变内容主语言；切换到阿拉伯语时页面自动变为从右到左（RTL）布局。
+
+**外观模式：白天 / 黑夜 / 跟随系统**
+
+![阿拉伯语深色模式首页：从右到左布局与深色配色](docs/screenshots/06-arabic-dark.jpg)
+
+右上角可切换「跟随系统 / 白天 / 黑夜」，首屏加载即生效，跟随系统时实时响应系统配色变化；图示为阿拉伯语 + 深色模式（RTL 布局）。
+
+**设置：配置全局主语言**
+
+![设置页：主语言下拉框列出 8 种语言及当前生效语言](docs/screenshots/07-settings.jpg)
+
+管理员可在「设置」页修改主语言（用于新任务的翻译、预习文稿与测验题，也是页面默认界面语言）；保存后写入 SQLite 并立即生效，历史任务内容不追溯修改。
 ## 字幕管线（ASR）
 
 ```
@@ -77,10 +118,10 @@ cookies 从哪里来：安装浏览器扩展（如 **Get cookies.txt LOCALLY**�
 
 `transcript_source` 会记录实际路径：`asr`、`asr+llm`、`asr+translated`、`asr+llm+translated`。任务取消会贯穿全管线：终止对应 Python/ffmpeg 子进程、进行中的 ASR HTTP 请求与 LLM 请求。
 
-### 字幕语言切换（中文 / 英文 / 中英）
+### 字幕语言切换（主语言 / 原文 / 双语）
 
-- 学习页「字幕」Tab 右上角有三档切换：**中文**、**英文**、**中英**（默认「中英」）；播放器字幕浮层同步按当前档位显示（中英模式中文在上、英文在下）。
-- 非中文原声的视频在翻译阶段会同时保存每段的 `orig`（LLM 修正后的原文）与 `text`（简体中文译文）：字幕数据形如 `{ start, end, text, orig }`。原声为中文的视频没有 `orig`，旧任务（此功能之前生成）也没有 `orig`：此时「英文」按钮置灰禁用，中英模式只显示中文，不影响阅读。旧任务在学习页点「重试」重新生成即可带上英文原文（复用已下载音轨，无需重新下载）。
+- 学习页「字幕」Tab 右上角有三档切换：**主语言**（当前配置语言的原生名称，如 中文 / English / 日本語）、**原文**、**双语**（默认「双语」）；播放器字幕浮层同步按当前档位显示（双语模式主语言译文在上、原文在下）。
+- 原声语言与主语言不同的视频在翻译阶段会同时保存每段的 `orig`（LLM 修正后的原文）与 `text`（主语言译文）：字幕数据形如 `{ start, end, text, orig }`。原声与主语言相同的视频没有 `orig`，旧任务（此功能之前生成）也没有 `orig`：此时「原文」按钮置灰禁用，双语模式只显示主语言文本，不影响阅读。旧任务在学习页点「重试」重新生成即可带上原文（复用已下载音轨，无需重新下载）。
 
 ASR provider（`ASR_PROVIDER`，默认 `siliconflow`：云端分片识别，失败自动回退本地 `faster-whisper` 兜底）：
 
@@ -125,15 +166,17 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .
 | 路径 | 说明 |
 |---|---|
 | `main.go` | 入口与子命令（serve / hash-password / reset-auth / retry-task）、启动日志、重启恢复、优雅退出 |
-| `internal/config` | 环境变量解析（代理优先级、LLM 配置回退、JS 运行时探测、ASR 配置） |
+| `internal/config` | 环境变量解析（代理优先级、LLM 配置回退、JS 运行时探测、ASR 配置、主语言） |
+| `internal/lang` | 受支持语言定义（8 种语言、文字方向、语言别名归一化、Prompt 语言名与默认小标题） |
 | `internal/store` | SQLite 持久化（任务表与旧库兼容，自动补 `favorite` 列；`settings` 表保存管理员凭据） |
 | `internal/auth` | scrypt 密码哈希（兼容旧 `scrypt$salt$hash`）、管理员凭据与首次设置、内存会话、登录限流 |
 | `internal/cookies` | Netscape cookies 解析校验与原子写入 |
 | `internal/llm` | OpenAI 兼容 Chat Completions 客户端（直连、重试、宽松 JSON 解析） |
 | `internal/pipeline` | 任务队列、yt-dlp/ffmpeg 子进程、ASR provider、LLM 修正/翻译、预习文稿与测验 |
-| `internal/server` | HTTP 路由、登录门禁、安全响应头、静态/媒体服务、全部 JSON API |
+| `internal/server` | HTTP 路由、登录门禁、安全响应头、静态/媒体服务、全部 JSON API、主语言设置接口 |
 | `internal/cli` | `retry-task` 运维命令 |
-| `public/` | 前端静态页面（原生 ES Module + CSS，无构建步骤） |
+| `public/` | 前端静态页面（原生 ES Module + CSS，无构建步骤）；`i18n.js` 为 8 种语言界面文案，`theme.js` 负责白天/黑夜/系统外观与首屏语言初始化 |
+| `README.*.md` | 英、日、韩、阿、俄、泰、印尼语项目文档 |
 | `lib/asr.py`、`lib/asr_modelscope.py` | 本地 faster-whisper / ModelScope 创空间 ASR 的 Python 子进程脚本 |
 | `docs/screenshots/` | README 中的功能截图 |
 | `deploy/` | systemd unit 与环境变量示例 |
@@ -160,6 +203,7 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 | `HOST` | `127.0.0.1` | 监听地址。登录保护默认开启，可直接监听 `0.0.0.0` 供局域网访问（首次登录后请立即完成账号密码设置） |
 | `PORT` | `8787` | 监听端口 |
 | `DATA_DIR` | `./data` | SQLite 数据库与媒体文件目录 |
+| `PRIMARY_LANGUAGE` | `zh` | 主语言：翻译目标、预习文稿与测验题语言、页面默认界面语言的初始值。可选 `zh` / `en` / `ja` / `ko` / `ar` / `ru` / `th` / `id`；未知取值回退 `zh`。设置页保存的值优先于此变量 |
 | `YTDLP` | 仓库 `bin/yt-dlp(.exe)`，不存在则用 PATH 中的 `yt-dlp` | yt-dlp 可执行文件 |
 | `YTDLP_COOKIES` | `<DATA_DIR>/cookies.txt`（文件存在才传） | Netscape 格式 cookies 文件；显式置空则禁用 cookies；文件不存在时不会传 `--cookies` |
 | `YTDLP_JS_RUNTIME` | 自动探测 `bun` → `deno` → `node`(≥23.5) | 传给 yt-dlp `--js-runtimes` 的 JS 运行时；格式 `bun` / `deno` / `node` 或 `name:path`。未检测到且未配置时不传该参数，n-challenge 求解会失败 |
@@ -248,6 +292,7 @@ sudo chown -R youtube:youtube /var/lib/ytstudy
 - **会话**：登录成功后下发 `yt_session` 随机令牌 Cookie（`HttpOnly; SameSite=Lax; Path=/`，`COOKIE_SECURE=1` 或 HTTPS 请求时自动加 `Secure`）；会话保存在内存，默认 7 天，重启后需重新登录。退出登录 `/api/logout` 销毁会话。
 - **登录限流**：同一来源 IP 连续 5 次账号或密码错误锁定 15 分钟（返回 429 + `Retry-After`）。反向代理后请设置 `TRUST_PROXY=1` 才能按真实客户端 IP 计数。
 - **鉴权范围**：登录保护开启时，除 `/login`、`/login.js`、`/style.css`、`/common.js`、`/api/session`、`/api/login`、`/api/setup`（需先登录的待设置会话）、`/api/logout`、`/healthz` 外，所有页面、`/api/*` 写接口与 `/media/*` 均需登录；未登录 API 返回 401，页面跳转 `/login?next=...`。
+- **主语言设置接口**：`POST /api/settings/language`（需登录）请求体 `{"primaryLanguage":"ja"}`，保存到 SQLite `settings` 表；不支持的语言返回 400（`code: invalid_language`）；传空字符串清除覆盖并回退 `PRIMARY_LANGUAGE`。
 - **相关接口**：`POST /api/login` 请求体 `{"username":"...","password":"..."}`，返回 `{"ok":true,"needsSetup":bool}`；`POST /api/setup`（需待设置会话的 Cookie）请求体 `{"username":"新账号","password":"新密码"}`；`GET /api/session` 返回 `authEnabled`、`authed`、`setupRequired`，待设置会话额外返回 `setupPending:true`，已登录后返回 `username`。
 - **安全响应头**：`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy`、`Permissions-Policy`、CSP（放行 YouTube IFrame 所需域名）、HTTPS 下 `Strict-Transport-Security`。
 - **路径与敏感文件**：静态服务仅允许 `public/` 下白名单文件名，不暴露 `data/`、`cookies.txt`、`deploy/` 等；`/media/*` 仅允许媒体目录下的图片扩展名并校验解析后路径不越界。写接口全部为 JSON API，受登录门禁保护。
