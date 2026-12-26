@@ -15,6 +15,32 @@
 
 不依赖 YouTube 自带字幕；预习文稿不配图，因此管线不需要下载视频文件。学习页内嵌 YouTube IFrame Player 播放器做播放/跳转，字幕与文稿全部来自服务端管线；笔记支持 Markdown 实时预览并自动保存，可插入当前时间戳；支持宽屏/全屏切换；运行中的任务可随时停止（取消）或删除。首页任务列表支持分页（默认每页 20 条，`page`/`limit` 参数）与收藏（每张卡片 ☆/★，学习页标题处也可切换），顶部「★ 收藏的精读」（`/?fav=1`）可单独分页查看收藏任务；收藏状态保存在 SQLite（旧库自动迁移加列，不丢已有数据）。
 
+## 功能截图
+
+**首页：贴入链接，一键开始精学**
+
+![首页：贴入 YouTube 链接开始精学，任务列表展示封面、标题、频道、时长与状态，支持收藏](docs/screenshots/01-home.jpg)
+
+贴入 YouTube 链接点「开始精学」，服务端自动完成识别、修正、翻译与内容生成；列表卡片展示封面、标题、频道、时长与任务状态，支持分页与 ☆/★ 收藏。
+
+**学习页：视频、预习文稿、笔记同屏**
+
+![学习页：左侧 YouTube 播放器，右侧预习文稿与字幕/测验标签页，底部 Markdown 笔记自动保存](docs/screenshots/02-study.jpg)
+
+左侧内嵌播放器，右侧「预习文稿 / 字幕 / 测验」三个 Tab 随时切换；底部「我的笔记」支持 Markdown、插入当前视频时间戳、预览与自动保存。
+
+**字幕：带时间戳的中英双语字幕**
+
+![字幕：中英双语带时间戳分段，支持中文/英文/中英三档切换，点击任意一句跳转到对应位置](docs/screenshots/03-subtitles.jpg)
+
+不依赖 YouTube 自带字幕：ASR 识别 + LLM 修正 + 翻译生成带时间戳的分段字幕，支持**中文 / 英文 / 中英**三档切换，点击任意一句即可跳转到视频对应位置。
+
+**测验：学完即测，检验理解**
+
+![测验：基于视频内容自动生成的中文单选题及选项](docs/screenshots/04-quiz.jpg)
+
+基于视频内容自动生成 6 道中文单选题（附解析），边看边测，检验是否真正读懂。
+
 ## 字幕管线（ASR）
 
 ```
@@ -109,6 +135,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .
 | `internal/cli` | `retry-task` 运维命令 |
 | `public/` | 前端静态页面（原生 ES Module + CSS，无构建步骤） |
 | `lib/asr.py`、`lib/asr_modelscope.py` | 本地 faster-whisper / ModelScope 创空间 ASR 的 Python 子进程脚本 |
+| `docs/screenshots/` | README 中的功能截图 |
 | `deploy/` | systemd unit 与环境变量示例 |
 | `.github/workflows/` | CI（格式/静态检查/测试/构建）与 Release（多平台二进制）工作流 |
 
