@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"ytstudy/internal/auth"
+	"ytstudy/internal/lang"
 )
 
 // LLMConfig 是 OpenAI 兼容 Chat Completions 接口配置。
@@ -78,6 +79,7 @@ type Config struct {
 	AllowInsecureNoAuth bool
 	CookieSecure        bool
 	TrustProxy          bool
+	PrimaryLanguage     string
 	ASR                 ASRConfig
 }
 
@@ -306,6 +308,13 @@ func Load(get Getenv, root string) (Config, error) {
 	cfg.AllowInsecureNoAuth = parseBoolEnv(get, "ALLOW_INSECURE_NO_AUTH")
 	cfg.CookieSecure = parseBoolEnv(get, "COOKIE_SECURE")
 	cfg.TrustProxy = parseBoolEnv(get, "TRUST_PROXY")
+
+	// 主语言（翻译 / 预习文稿 / 测验 / 页面默认语言）：默认中文，未知取值回退默认
+	primaryLang := lang.Normalize(envOr(get, "PRIMARY_LANGUAGE", lang.Default))
+	if !lang.Valid(primaryLang) {
+		primaryLang = lang.Default
+	}
+	cfg.PrimaryLanguage = primaryLang
 
 	cfg.ASR = loadASR(get, root, cfg.DataDir)
 	return cfg, nil

@@ -5,14 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>学习 · YT 精学</title>
   <link rel="icon" href="data:,">
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/">📺 YT 精学</a>
-    <span class="brand-sub">看视频 · 先预习 · 再测验 · 同步笔记</span>
+    <span class="brand-sub" data-i18n="app.tagline">看视频 · 先预习 · 再测验 · 同步笔记</span>
     <span class="topbar-right">
-      <a class="nav-link" href="/cookies">Cookie 管理</a>
+      <span id="topbar-controls" class="topbar-controls"></span>
+      <a class="nav-link" href="/settings" data-i18n="nav.settings">设置</a>
+      <a class="nav-link" href="/cookies" data-i18n="nav.cookies">Cookie 管理</a>
       <span id="auth-slot" class="auth-slot"></span>
     </span>
   </header>
@@ -20,19 +23,19 @@
     <section class="study" id="study">
       <div class="study-head">
         <div class="back-links">
-          <a class="back" href="/">← 返回列表</a>
-          <a class="back" href="/?fav=1" title="收藏的精读">★ 收藏列表</a>
+          <a class="back" href="/" data-i18n="study.backList">← 返回列表</a>
+          <a class="back" href="/?fav=1" data-i18n="study.favList" data-i18n-title="study.favList">★ 收藏列表</a>
         </div>
         <div class="head-main">
           <div class="title-row">
-            <h1 id="task-title">加载中…</h1>
+            <h1 id="task-title" data-i18n="study.loading">加载中…</h1>
             <button id="btn-favorite" class="small-btn star-btn" type="button" title="收藏" aria-pressed="false" aria-label="收藏" hidden>☆ 收藏</button>
           </div>
           <div class="head-meta" id="task-meta"></div>
         </div>
       </div>
       <div class="progress-panel" id="progress-panel" hidden>
-        <div class="progress-row"><span id="progress-stage"></span><span class="progress-right"><span id="progress-pct"></span><button id="cancel-btn" class="small-btn" type="button">停止生成</button></span></div>
+        <div class="progress-row"><span id="progress-stage"></span><span class="progress-right"><span id="progress-pct"></span><button id="cancel-btn" class="small-btn" type="button" data-i18n="study.stop">停止生成</button></span></div>
         <div class="bar big"><i id="progress-bar"></i></div>
         <div id="task-error" class="error-box" hidden></div>
       </div>
@@ -43,41 +46,41 @@
               <div id="yt-player"></div>
               <div id="player-overlay" class="player-overlay" role="status" aria-live="polite">
                 <span class="player-spinner" id="player-spinner" aria-hidden="true"></span>
-                <span class="player-overlay-text" id="player-overlay-text">播放器加载中…</span>
+                <span class="player-overlay-text" id="player-overlay-text" data-i18n="player.loading">播放器加载中…</span>
                 <span class="player-overlay-hint" id="player-overlay-hint"></span>
-                <button id="player-retry" class="small-btn" type="button" hidden>重试</button>
+                <button id="player-retry" class="small-btn" type="button" data-i18n="player.retry" hidden>重试</button>
               </div>
               <div id="player-caption" class="player-caption" hidden></div>
             </div>
             <div class="player-foot">
-              <div class="player-hint">播放器由浏览器直接访问 YouTube 加载；字幕与文稿由服务端管线生成。</div>
+              <div class="player-hint" data-i18n="player.footHint">播放器由浏览器直接访问 YouTube 加载；字幕与文稿由服务端管线生成。</div>
               <div class="player-actions">
-                <button id="btn-theater" class="small-btn" type="button" title="切换宽屏/标准布局">宽屏</button>
-                <button id="btn-fullscreen" class="small-btn" type="button" title="全屏播放">全屏</button>
+                <button id="btn-theater" class="small-btn" type="button" data-i18n="player.theater" data-i18n-title="player.theaterTitle" title="切换宽屏/标准布局">宽屏</button>
+                <button id="btn-fullscreen" class="small-btn" type="button" data-i18n="player.fullscreen" data-i18n-title="player.fullscreenTitle" title="全屏播放">全屏</button>
               </div>
             </div>
           </div>
           <div class="notes-card">
             <div class="notes-head">
-              <h2>我的笔记</h2>
+              <h2 data-i18n="notes.title">我的笔记</h2>
               <div class="notes-actions">
-                <button id="insert-time" class="small-btn" type="button" title="在光标处插入当前视频时间">⏱ 插入时间</button>
-                <button id="toggle-preview" class="small-btn" type="button" aria-pressed="true" title="显示/隐藏 Markdown 预览">预览</button>
-                <button id="btn-save-notes" class="small-btn" type="button" title="立即保存笔记（Ctrl/⌘+S）">保存</button>
+                <button id="insert-time" class="small-btn" type="button" data-i18n="notes.insertTime" data-i18n-title="notes.insertTimeTitle" title="在光标处插入当前视频时间">⏱ 插入时间</button>
+                <button id="toggle-preview" class="small-btn" type="button" aria-pressed="true" data-i18n="notes.preview" data-i18n-title="notes.previewTitle" title="显示/隐藏 Markdown 预览">预览</button>
+                <button id="btn-save-notes" class="small-btn" type="button" data-i18n="notes.save" data-i18n-title="notes.saveTitle" title="立即保存笔记（Ctrl/⌘+S）">保存</button>
                 <span id="notes-status" class="save-status"></span>
               </div>
             </div>
             <div class="notes-body" id="notes-body">
-              <textarea id="notes" placeholder="边看边记，支持 Markdown（# 标题、**加粗**、- 列表、`代码`、> 引用），自动保存…"></textarea>
-              <div id="notes-preview" class="notes-preview markdown-body" aria-label="Markdown 预览"></div>
+              <textarea id="notes" data-i18n-placeholder="notes.placeholder" placeholder="边看边记，支持 Markdown（# 标题、**加粗**、- 列表、`代码`、> 引用），自动保存…"></textarea>
+              <div id="notes-preview" class="notes-preview markdown-body" data-i18n-aria-label="notes.previewAria" aria-label="Markdown 预览"></div>
             </div>
           </div>
         </div>
         <div class="right-col">
           <div class="tabs">
-            <button class="tab active" data-tab="doc" type="button">预习文稿</button>
-            <button class="tab" data-tab="transcript" type="button">字幕</button>
-            <button class="tab" data-tab="quiz" type="button">测验</button>
+            <button class="tab active" data-tab="doc" type="button" data-i18n="tabs.doc">预习文稿</button>
+            <button class="tab" data-tab="transcript" type="button" data-i18n="tabs.transcript">字幕</button>
+            <button class="tab" data-tab="quiz" type="button" data-i18n="tabs.quiz">测验</button>
           </div>
           <div class="tab-panel" id="panel-doc"></div>
           <div class="tab-panel" id="panel-transcript" hidden></div>

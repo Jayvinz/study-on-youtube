@@ -82,6 +82,31 @@ func TestIsChineseLang(t *testing.T) {
 	}
 }
 
+func TestMatchesPrimaryLang(t *testing.T) {
+	zhSegs := []Segment{{Text: "今天天气不错，我们出去走走吧"}}
+	enSegs := []Segment{{Text: "hello world"}}
+	if !matchesPrimaryLang("zh", "zh-CN", enSegs) || !matchesPrimaryLang("zh", "", zhSegs) {
+		t.Fatal("主语言中文：中文检测或中文启发式应判为同语言")
+	}
+	if matchesPrimaryLang("zh", "en", enSegs) || matchesPrimaryLang("zh", "", enSegs) {
+		t.Fatal("主语言中文：英文内容应需要翻译")
+	}
+	if !matchesPrimaryLang("ja", "Japanese", enSegs) || !matchesPrimaryLang("en", "english", zhSegs) || !matchesPrimaryLang("id", "Indonesian", nil) {
+		t.Fatal("主语言非中文：检测语言归一化后相同应跳过翻译")
+	}
+	if matchesPrimaryLang("ja", "en", enSegs) || matchesPrimaryLang("en", "zh", zhSegs) || matchesPrimaryLang("ja", "", zhSegs) {
+		t.Fatal("主语言非中文：不同或未知语言应需要翻译")
+	}
+}
+
+func TestParseTranslateResultAcceptsTextField(t *testing.T) {
+	raw := json.RawMessage(`{"lines":[{"i":0,"text":"こんにちは"},{"i":1,"t":"世界"},{"i":2,"zh":"旧字段"},{"i":3}]}`)
+	m := parseTranslateResult(raw)
+	if m[0] != "こんにちは" || m[1] != "世界" || m[2] != "旧字段" || m[3] != "" {
+		t.Fatalf("译文解析不对: %#v", m)
+	}
+}
+
 func TestFmtTime(t *testing.T) {
 	cases := map[float64]string{0: "0:00", 59.9: "0:59", 60: "1:00", 3661: "1:01:01", -5: "0:00", 36000: "10:00:00"}
 	for in, want := range cases {

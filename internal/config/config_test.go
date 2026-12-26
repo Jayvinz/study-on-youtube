@@ -57,6 +57,10 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.TrustProxy || cfg.CookieSecure || cfg.AllowInsecureNoAuth || cfg.Auth.Enabled {
 		t.Fatal("布尔默认值应为 false")
 	}
+
+	if cfg.PrimaryLanguage != "zh" {
+		t.Fatalf("默认主语言应为 zh，实际 %q", cfg.PrimaryLanguage)
+	}
 }
 
 func TestLoadOverrides(t *testing.T) {
@@ -134,5 +138,27 @@ func TestMaskProxy(t *testing.T) {
 	}
 	if got := MaskProxy("socks5://127.0.0.1:1080"); got != "socks5://127.0.0.1:1080" {
 		t.Fatalf("无凭据不应改变: %s", got)
+	}
+}
+
+func TestPrimaryLanguageEnv(t *testing.T) {
+	cases := map[string]string{
+		"":           "zh",
+		"ja":         "ja",
+		"JA":         "ja",
+		"ko-KR":      "ko",
+		"Arabic":     "ar",
+		"indonesian": "id",
+		"en":         "en",
+		"fr":         "zh", // 不支持的语言回退默认
+	}
+	for in, want := range cases {
+		cfg, err := Load(envFrom(map[string]string{"PRIMARY_LANGUAGE": in}), t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.PrimaryLanguage != want {
+			t.Errorf("PRIMARY_LANGUAGE=%q → %q，期望 %q", in, cfg.PrimaryLanguage, want)
+		}
 	}
 }

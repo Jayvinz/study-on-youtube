@@ -5,58 +5,61 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cookie 管理 · YT 精学</title>
   <link rel="icon" href="data:,">
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/">📺 YT 精学</a>
-    <span class="brand-sub">看视频 · 先预习 · 再测验 · 同步笔记</span>
+    <span class="brand-sub" data-i18n="app.tagline">看视频 · 先预习 · 再测验 · 同步笔记</span>
     <span class="topbar-right">
-      <a class="nav-link" href="/">← 返回列表</a>
+      <span id="topbar-controls" class="topbar-controls"></span>
+      <a class="nav-link" href="/settings" data-i18n="nav.settings">设置</a>
+      <a class="nav-link" href="/" data-i18n="nav.back">← 返回列表</a>
       <span id="auth-slot" class="auth-slot"></span>
     </span>
   </header>
   <main id="app" class="cookie-page">
     <section class="hero">
-      <h1>Cookie 管理</h1>
-      <p>YouTube 要求登录验证时，在这里更新浏览器导出的 <code>cookies.txt</code>。更新后直接回到失败的任务点「重试」即可，无需重启服务。</p>
+      <h1 data-i18n="cookies.title">Cookie 管理</h1>
+      <p data-i18n-html="cookies.heroDesc">YouTube 要求登录验证时，在这里更新浏览器导出的 <code>cookies.txt</code>。更新后直接回到失败的任务点「重试」即可，无需重启服务。</p>
     </section>
 
     <section class="cookie-card">
-      <h2>当前 Cookie 状态</h2>
-      <div id="cookie-status" class="cookie-status">加载中…</div>
+      <h2 data-i18n="cookies.statusHeading">当前 Cookie 状态</h2>
+      <div id="cookie-status" class="cookie-status" data-i18n="cookies.loading">加载中…</div>
     </section>
 
     <section class="cookie-card">
-      <h2>更新 Cookie</h2>
-      <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="拖入或点击选择 cookies.txt">
-        <div class="dropzone-title">把导出的 cookies.txt 拖到这里</div>
-        <div class="dropzone-sub">或点击选择文件（仅支持 Netscape 格式）</div>
+      <h2 data-i18n="cookies.updateHeading">更新 Cookie</h2>
+      <div id="dropzone" class="dropzone" tabindex="0" role="button" data-i18n-aria-label="cookies.dropAria" aria-label="拖入或点击选择 cookies.txt">
+        <div class="dropzone-title" data-i18n="cookies.dropTitle">把导出的 cookies.txt 拖到这里</div>
+        <div class="dropzone-sub" data-i18n="cookies.dropSub">或点击选择文件（仅支持 Netscape 格式）</div>
         <input id="file-input" type="file" accept=".txt,text/plain" hidden>
       </div>
       <div id="file-preview" class="file-preview" hidden></div>
       <div class="cookie-actions">
-        <button id="upload-btn" class="primary" type="button" disabled>上传并更新</button>
+        <button id="upload-btn" class="primary" type="button" data-i18n="cookies.upload" disabled>上传并更新</button>
         <span id="upload-msg" class="error-text" role="status"></span>
       </div>
     </section>
 
     <section class="cookie-card">
-      <h2>如何导出 cookies.txt</h2>
+      <h2 data-i18n="cookies.howHeading">如何导出 cookies.txt</h2>
       <ol class="cookie-steps">
-        <li><strong>安装浏览器扩展</strong>：在 Chrome / Edge 应用商店搜索并安装 <strong>Get cookies.txt LOCALLY</strong>（<a class="inline-link" href="https://chromewebstore.google.com/search/Get%20cookies.txt%20LOCALLY" target="_blank" rel="noopener">Chrome 应用商店搜索页</a>；装好后建议固定到工具栏）。</li>
-        <li><strong>登录 YouTube</strong>：在同一浏览器打开 <code>https://www.youtube.com</code>，确认右上角显示你的账号头像。未登录时导出的 cookies 不含登录态，上传会被拒绝。</li>
-        <li><strong>导出 cookies</strong>：停留在 YouTube 页面，点击工具栏中的扩展图标 → 选择导出（Export）→ 保存为 Netscape 格式的 <code>cookies.txt</code>。</li>
-        <li><strong>上传更新</strong>：把导出的 <code>cookies.txt</code> 拖到上方区域（或点击选择文件），确认解析预览后点「上传并更新」。</li>
-        <li><strong>重试任务</strong>：回到之前报错的任务，点击「重试」即可继续生成。</li>
+        <li data-i18n-html="cookies.step1"><strong>安装浏览器扩展</strong>：在 Chrome / Edge 应用商店搜索并安装 <strong>Get cookies.txt LOCALLY</strong>（<a class="inline-link" href="https://chromewebstore.google.com/search/Get%20cookies.txt%20LOCALLY" target="_blank" rel="noopener">Chrome 应用商店搜索页</a>；装好后建议固定到工具栏）。</li>
+        <li data-i18n-html="cookies.step2"><strong>登录 YouTube</strong>：在同一浏览器打开 <code>https://www.youtube.com</code>，确认右上角显示你的账号头像。未登录时导出的 cookies 不含登录态，上传会被拒绝。</li>
+        <li data-i18n-html="cookies.step3"><strong>导出 cookies</strong>：停留在 YouTube 页面，点击工具栏中的扩展图标 → 选择导出（Export）→ 保存为 Netscape 格式的 <code>cookies.txt</code>。</li>
+        <li data-i18n-html="cookies.step4"><strong>上传更新</strong>：把导出的 <code>cookies.txt</code> 拖到上方区域（或点击选择文件），确认解析预览后点「上传并更新」。</li>
+        <li data-i18n-html="cookies.step5"><strong>重试任务</strong>：回到之前报错的任务，点击「重试」即可继续生成。</li>
       </ol>
       <div class="cookie-notes">
-        <p>注意事项</p>
+        <p data-i18n="cookies.notesHeading">注意事项</p>
         <ul>
-          <li>cookies.txt 等同于你的 YouTube 登录凭据，不要发给别人或提交到仓库；上传后仅保存在服务器数据目录（权限 600），页面不会显示任何 cookie 值。</li>
-          <li>只接受 Netscape 格式（每行 Tab 分隔 7 列的文本）；JSON 格式、空文件或不含 YouTube 登录态的导出会被拒绝。</li>
-          <li>cookies 会过期（通常数周到数月）。再次出现「YouTube 要求登录验证」的报错时，重复以上步骤更新即可。</li>
-          <li>建议使用平时登录 YouTube 的浏览器配置导出；导出后如果又在浏览器里退出登录，cookies 可能很快失效。</li>
+          <li data-i18n="cookies.note1">cookies.txt 等同于你的 YouTube 登录凭据，不要发给别人或提交到仓库；上传后仅保存在服务器数据目录（权限 600），页面不会显示任何 cookie 值。</li>
+          <li data-i18n="cookies.note2">只接受 Netscape 格式（每行 Tab 分隔 7 列的文本）；JSON 格式、空文件或不含 YouTube 登录态的导出会被拒绝。</li>
+          <li data-i18n="cookies.note3">cookies 会过期（通常数周到数月）。再次出现「YouTube 要求登录验证」的报错时，重复以上步骤更新即可。</li>
+          <li data-i18n="cookies.note4">建议使用平时登录 YouTube 的浏览器配置导出；导出后如果又在浏览器里退出登录，cookies 可能很快失效。</li>
         </ul>
       </div>
     </section>

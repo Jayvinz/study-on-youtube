@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"ytstudy/internal/config"
+	"ytstudy/internal/lang"
 	"ytstudy/internal/llm"
 	"ytstudy/internal/store"
 	"ytstudy/internal/util"
@@ -51,6 +52,23 @@ func NewManager(cfg *config.Config, st *store.Store, llmClient *llm.Client) *Man
 	m.cond = sync.NewCond(&m.mu)
 	go m.worker()
 	return m
+}
+
+// primaryLanguage 返回当前生效的主语言：SQLite settings 优先，其次环境变量默认值，最后回退中文。
+func (m *Manager) primaryLanguage() string {
+	if m.store != nil {
+		if v, ok, err := m.store.GetSetting(lang.SettingPrimary); err == nil && ok {
+			if n := lang.Normalize(v); lang.Valid(n) {
+				return n
+			}
+		}
+	}
+	if m.cfg != nil {
+		if n := lang.Normalize(m.cfg.PrimaryLanguage); lang.Valid(n) {
+			return n
+		}
+	}
+	return lang.Default
 }
 
 func (m *Manager) worker() {
@@ -302,6 +320,8 @@ func (m *Manager) runTask(ctx context.Context, id string) {
 func (m *Manager) process(ctx context.Context, id string, row *store.TaskRow, dir, audioPath string, enterStage func(string)) error {
 	upd := func(fields map[string]any) error { return m.store.UpdateTask(id, fields) }
 	url := row.URL
+	// 任务开始时固定主语言，避免生成过程中管理员切换设置导致同任务前后语言不一致
+	primaryLang := m.primaryLanguage()
 
 	if ctx.Err() != nil {
 		return errAborted
@@ -476,12 +496,13 @@ func (m *Manager) process(ctx context.Context, id string, row *store.TaskRow, di
 	}
 
 	translated := false
-	if !isChineseLang(asr.Language, segments) {
-		enterStage("翻译字幕为中文")
-		if err := upd(map[string]any{"stage": "翻译字幕为中文", "progress": 72}); err != nil {
+	if !matchesPrimaryLang(primaryLang, asr.Language, segments) {
+		translateStage := "翻译字幕为" + lang.NativeName(primaryLang)
+		enterStage(translateStage)
+		if err := upd(map[string]any{"stage": translateStage, "progress": 72}); err != nil {
 			return err
 		}
-		tr, terr := m.translateSegments(ctx, segments, asr.Language, func(ratio float64) {
+		tr, terr := m.translateSegments(ctx, segments, asr.Language, primaryLang, func(ratio float64) {
 			_ = upd(map[string]any{"progress": 72 + int(math.Round(ratio*10))})
 		})
 		if terr != nil {
@@ -513,7 +534,7 @@ func (m *Manager) process(ctx context.Context, id string, row *store.TaskRow, di
 	}
 	if err := upd(map[string]any{
 		"transcript_json":   string(transcriptJSON),
-		"transcript_lang":   "zh-Hans",
+		"transcript_lang":   lang.TranscriptTag(primaryLang),
 		"transcript_source": source,
 		"stage":             "生成预习文稿",
 		"progress":          84,
@@ -521,7 +542,7 @@ func (m *Manager) process(ctx context.Context, id string, row *store.TaskRow, di
 		return err
 	}
 
-	doc, err := m.generateDoc(ctx, title, author, duration, chapters, segments)
+	doc, err := m.generateDoc(ctx, title, author, duration, chapters, segments, primaryLang)
 	if err != nil {
 		if isAborted(ctx, err) {
 			return errAborted
@@ -543,7 +564,7 @@ func (m *Manager) process(ctx context.Context, id string, row *store.TaskRow, di
 		return err
 	}
 
-	quiz, err := m.generateQuiz(ctx, segments)
+	quiz, err := m.generateQuiz(ctx, segments, primaryLang)
 	if err != nil {
 		if isAborted(ctx, err) {
 			return errAborted

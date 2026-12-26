@@ -1,7 +1,9 @@
-import { esc, fmt, api, statusText, initSession } from './common.js';
+import { esc, fmt, api, statusText, stageText, initPage, t, nativeName } from './common.js';
 import { renderMarkdown } from './markdown.js';
 
-initSession();
+const session = await initPage();
+const primaryLang = session.primaryLanguage || 'zh';
+document.title = t('study.pageTitle');
 
 let player = null;
 let playerReady = false;
@@ -10,7 +12,7 @@ let syncTimer = null;
 let activeSegs = null;
 let activeSegEls = null;
 let activeIdx = -1;
-let segMode = 'both'; // 字幕显示：zh（中文）| en（英文原文）| both（中英对照，默认）
+let segMode = 'both'; // 字幕显示：primary（主语言）| orig（原文）| both（双语对照，默认）
 let pendingSeek = null;
 let ytApiPromise = null;
 
@@ -57,8 +59,8 @@ function loadYtApi(force = false) {
 
 const id = (location.pathname.match(/^\/study\/([a-f0-9]+)\/?$/) || [])[1];
 if (!id) {
-  document.getElementById('task-title').textContent = '无效的任务链接';
-  document.getElementById('panel-doc').innerHTML = '<div class="placeholder">请从 <a href="/">任务列表</a> 进入学习页。</div>';
+  document.getElementById('task-title').textContent = t('study.invalidLink');
+  document.getElementById('panel-doc').innerHTML = `<div class="placeholder"><a href="/">${esc(t('study.invalidLinkHint'))}</a></div>`;
 } else {
   init(id);
 }
@@ -97,13 +99,13 @@ async function init(id) {
     const src = el.notes.value;
     el.notesPreview.innerHTML = src.trim()
       ? renderMarkdown(src)
-      : '<p class="preview-empty">预览区：输入 Markdown 后在这里实时渲染。</p>';
+      : `<p class="preview-empty">${esc(t('notes.previewEmpty'))}</p>`;
   }
   function setPreviewVisible(visible, persist = true) {
     el.notesBody.classList.toggle('hide-preview', !visible);
     el.togglePreview.setAttribute('aria-pressed', String(visible));
     el.togglePreview.classList.toggle('active', visible);
-    el.togglePreview.textContent = visible ? '预览' : '预览已隐藏';
+    el.togglePreview.textContent = visible ? t('notes.preview') : t('notes.previewHidden');
     if (persist) { try { localStorage.setItem('ytstudy.notesPreview', visible ? '1' : '0'); } catch {} }
   }
   let previewVisible = true;
@@ -143,8 +145,8 @@ async function init(id) {
     if (mode === 'hidden') return;
     const loading = mode === 'loading';
     playerSpinner.hidden = !loading;
-    playerOverlayText.textContent = loading ? '播放器加载中…' : '播放器加载失败';
-    playerOverlayHint.textContent = loading ? '' : [detail, '请检查网络能否访问 YouTube，或稍后重试。'].filter(Boolean).join(' ');
+    playerOverlayText.textContent = loading ? t('player.loading') : t('player.failed');
+    playerOverlayHint.textContent = loading ? '' : [detail, t('player.hint')].filter(Boolean).join(' ');
     playerRetry.hidden = loading;
   }
 
@@ -173,7 +175,7 @@ async function init(id) {
   }
   function setTheater(on, persist = true) {
     studyEl.classList.toggle('theater', on);
-    btnTheater.textContent = on ? '标准' : '宽屏';
+    btnTheater.textContent = on ? t('player.standard') : t('player.theater');
     btnTheater.classList.toggle('active', on);
     if (persist) { try { localStorage.setItem('ytstudy.theater', on ? '1' : '0'); } catch {} }
   }
@@ -184,7 +186,7 @@ async function init(id) {
   const canFullscreen = !!(playerWrap.requestFullscreen || playerWrap.webkitRequestFullscreen);
   if (!canFullscreen) {
     btnFullscreen.disabled = true;
-    btnFullscreen.title = '当前浏览器不支持全屏 API，可使用播放器自带的全屏按钮';
+    btnFullscreen.title = t('player.unsupportedFullscreen');
   } else {
     btnFullscreen.addEventListener('click', () => {
       if (document.fullscreenElement) document.exitFullscreen?.();
@@ -205,8 +207,8 @@ async function init(id) {
     if (st.videoId) setupPlayer(st.videoId, true);
   });
 
-  function seekTo(t) {
-    const target = Math.max(0, Number(t) || 0);
+  function seekTo(time) {
+    const target = Math.max(0, Number(time) || 0);
     if (player && playerReady && typeof player.seekTo === 'function') {
       player.seekTo(target, true);
       player.playVideo();
@@ -234,12 +236,12 @@ async function init(id) {
     setPlayerOverlay('loading');
     clearPlayerLoadTimer();
     playerLoadTimer = setTimeout(() => {
-      if (!playerReady) showPlayerError('加载超时。');
+      if (!playerReady) showPlayerError(t('player.timeout'));
     }, 20000);
     loadYtApi(force).then((YT) => {
       if (st.videoId !== videoId) return;
       if (!YT) {
-        showPlayerError('无法加载 YouTube 播放器脚本。');
+        showPlayerError(t('player.scriptFailed'));
         return;
       }
       try {
@@ -261,33 +263,33 @@ async function init(id) {
               if (st.videoId !== videoId) return;
               const code = e?.data;
               const detail = {
-                2: '视频参数无效。',
-                5: '当前浏览器无法播放该视频。',
-                100: '视频不存在或已设为私密。',
-                101: '视频不允许嵌入播放。',
-                150: '视频不允许嵌入播放。',
-              }[code] || (code != null ? `YouTube 播放错误（代码 ${code}）。` : '');
+                2: t('player.err2'),
+                5: t('player.err5'),
+                100: t('player.err100'),
+                101: t('player.err101'),
+                150: t('player.err150'),
+              }[code] || (code != null ? t('player.errGeneric', { code }) : '');
               showPlayerError(detail);
             },
           },
         });
       } catch (err) {
-        showPlayerError(`初始化失败：${err?.message || err}。`);
+        showPlayerError(t('player.initFailed', { msg: err?.message || err }));
       }
       if (!syncTimer) syncTimer = setInterval(syncTime, 250);
     });
   }
 
-  // 字幕显示文本：按当前语言模式取中文 / 英文原文 / 中英对照
+  // 字幕显示文本：按当前语言模式取主语言译文 / 原文 / 双语对照
   function segCaption(seg) {
-    const zh = String(seg.text || '').trim();
+    const primaryText = String(seg.text || '').trim();
     const orig = String(seg.orig || '').trim();
-    if (segMode === 'en') return orig || zh;
-    if (segMode === 'both' && orig) return `${zh}\n${orig}`;
-    return zh;
+    if (segMode === 'orig') return orig || primaryText;
+    if (segMode === 'both' && orig) return `${primaryText}\n${orig}`;
+    return primaryText;
   }
 
-  function captionAt(t) {
+  function captionAt(time) {
     const segs = activeSegs;
     if (!segs || !segs.length) return '';
     let lo = 0;
@@ -295,28 +297,28 @@ async function init(id) {
     let idx = -1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      if (Number(segs[mid].start) <= t) { idx = mid; lo = mid + 1; } else hi = mid - 1;
+      if (Number(segs[mid].start) <= time) { idx = mid; lo = mid + 1; } else hi = mid - 1;
     }
     for (let i = idx; i >= 0; i--) {
       const s = segs[i];
-      if (Number(s.start) <= t && t <= Number(s.end)) return segCaption(s);
+      if (Number(s.start) <= time && time <= Number(s.end)) return segCaption(s);
     }
     return '';
   }
 
   function syncTime() {
     if (!playerReady || !player || typeof player.getCurrentTime !== 'function') return;
-    let t;
-    try { t = Number(player.getCurrentTime()); } catch { return; }
-    if (!Number.isFinite(t)) return;
-    setCaption(captionAt(t));
+    let time;
+    try { time = Number(player.getCurrentTime()); } catch { return; }
+    if (!Number.isFinite(time)) return;
+    setCaption(captionAt(time));
     if (!activeSegs || !activeSegEls || !activeSegEls.length) return;
     const segs = activeSegs;
     let idx = activeIdx;
     if (idx < 0 || idx >= segs.length) idx = 0;
-    while (idx > 0 && segs[idx].start > t) idx--;
-    while (idx < segs.length - 1 && segs[idx + 1].start <= t) idx++;
-    if (idx >= 0 && (segs[idx].start > t || t > Number(segs[idx].end))) idx = -1;
+    while (idx > 0 && segs[idx].start > time) idx--;
+    while (idx < segs.length - 1 && segs[idx + 1].start <= time) idx++;
+    if (idx >= 0 && (segs[idx].start > time || time > Number(segs[idx].end))) idx = -1;
     if (idx === activeIdx) return;
     if (activeIdx >= 0) activeSegEls[activeIdx]?.classList.remove('active');
     activeIdx = idx;
@@ -331,7 +333,8 @@ async function init(id) {
     return st.notesLoaded && el.notes.value !== st.notesSaved;
   }
   function savedTimeLabel(ts) {
-    return '已保存 ' + new Date(ts || Date.now()).toLocaleTimeString('zh-CN', { hour12: false });
+    const locale = document.documentElement.lang || 'zh-CN';
+    return t('notes.savedAt', { time: new Date(ts || Date.now()).toLocaleTimeString(locale, { hour12: false }) });
   }
   function clearSaveTimers() {
     clearTimeout(saveTimer);
@@ -349,7 +352,7 @@ async function init(id) {
   }
   function setSaveBusy(busy) {
     el.btnSaveNotes.disabled = busy;
-    el.btnSaveNotes.textContent = busy ? '保存中…' : '保存';
+    el.btnSaveNotes.textContent = busy ? t('notes.saving') : t('notes.save');
     el.btnSaveNotes.setAttribute('aria-busy', String(busy));
   }
   async function saveNotes({ manual = false } = {}) {
@@ -358,21 +361,21 @@ async function init(id) {
     if (saving) { saveQueued = true; return; }
     const notes = el.notes.value;
     if (notes === st.notesSaved) {
-      if (manual) el.notesStatus.textContent = savedLabel || '已保存';
+      if (manual) el.notesStatus.textContent = savedLabel || t('notes.saved');
       return;
     }
     saving = true;
     setSaveBusy(true);
-    el.notesStatus.textContent = '保存中…';
+    el.notesStatus.textContent = t('notes.saving');
     let ok = false;
     try {
       const r = await api(`/api/tasks/${id}/notes`, { method: 'PATCH', body: { notes } });
       st.notesSaved = notes;
       savedLabel = savedTimeLabel(r.notesAt);
-      el.notesStatus.textContent = notesDirty() ? '未保存' : savedLabel;
+      el.notesStatus.textContent = notesDirty() ? t('notes.unsaved') : savedLabel;
       ok = true;
     } catch (e) {
-      el.notesStatus.textContent = '保存失败：' + e.message;
+      el.notesStatus.textContent = t('notes.saveFailed', { msg: e.message });
     } finally {
       saving = false;
       setSaveBusy(false);
@@ -408,10 +411,10 @@ async function init(id) {
     if (!st.notesLoaded) return;
     if (!notesDirty()) {
       clearSaveTimers();
-      el.notesStatus.textContent = savedLabel || '已保存';
+      el.notesStatus.textContent = savedLabel || t('notes.saved');
       return;
     }
-    el.notesStatus.textContent = saving ? '未保存' : '编辑中…';
+    el.notesStatus.textContent = saving ? t('notes.unsaved') : t('notes.editing');
     scheduleAutoSave();
   });
   el.notes.addEventListener('blur', () => { clearSaveTimers(); saveNotes(); });
@@ -424,8 +427,8 @@ async function init(id) {
   });
 
   document.getElementById('insert-time').addEventListener('click', () => {
-    const t = player && playerReady ? Math.floor(player.getCurrentTime()) : 0;
-    const stamp = `[${fmt(t)}] `;
+    const timeValue = player && playerReady ? Math.floor(player.getCurrentTime()) : 0;
+    const stamp = `[${fmt(timeValue)}] `;
     const start = el.notes.selectionStart ?? el.notes.value.length;
     const end = el.notes.selectionEnd ?? start;
     el.notes.value = el.notes.value.slice(0, start) + stamp + el.notes.value.slice(end);
@@ -437,7 +440,7 @@ async function init(id) {
   const cancelBtn = document.getElementById('cancel-btn');
   cancelBtn.addEventListener('click', async () => {
     cancelBtn.disabled = true;
-    cancelBtn.textContent = '停止中…';
+    cancelBtn.textContent = t('study.stopping');
     try {
       await api(`/api/tasks/${id}/cancel`, { method: 'POST', body: {} });
       refresh();
@@ -446,7 +449,7 @@ async function init(id) {
       el.error.textContent = e.message;
     } finally {
       cancelBtn.disabled = false;
-      cancelBtn.textContent = '停止生成';
+      cancelBtn.textContent = t('study.stop');
     }
   });
 
@@ -461,15 +464,17 @@ async function init(id) {
         <h3><button class="time-link" data-seek="${s.time}" type="button">${fmt(s.time)}</button>${esc(s.heading)}</h3>
         ${s.summary ? `<p>${esc(s.summary)}</p>` : ''}
         ${s.points?.length ? `<ul>${s.points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
-        ${s.terms?.length ? `<div class="terms">${s.terms.map((t) => `<div class="term"><b>${esc(t.term)}</b><span>${esc(t.desc)}</span></div>`).join('')}</div>` : ''}
-        ${s.question ? `<div class="think"><b>带着问题看：</b>${esc(s.question)}</div>` : ''}
+        ${s.terms?.length ? `<div class="terms">${s.terms.map((term) => `<div class="term"><b>${esc(term.term)}</b><span>${esc(term.desc)}</span></div>`).join('')}</div>` : ''}
+        ${s.question ? `<div class="think"><b>${esc(t('doc.think'))}</b>${esc(s.question)}</div>` : ''}
       </article>`);
     }
     container.innerHTML = html.join('');
     container.querySelectorAll('[data-seek]').forEach((b) => b.addEventListener('click', () => seekTo(Number(b.dataset.seek))));
   }
 
-  const SEG_MODES = [['zh', '中文'], ['en', '英文'], ['both', '中英']];
+  function segModes() {
+    return [['primary', nativeName(primaryLang)], ['orig', t('seg.orig')], ['both', t('seg.both')]];
+  }
 
   function transcriptHasOrig(transcript) {
     return !!transcript && Array.isArray(transcript.segments) && transcript.segments.some((s) => s && typeof s.orig === 'string' && s.orig.trim());
@@ -477,16 +482,16 @@ async function init(id) {
 
   function renderSegList(list, transcript) {
     const hasOrig = transcriptHasOrig(transcript);
-    // 未保存原文（中文原声或旧任务）时：英文模式回退中文，中英只显示中文
-    const mode = segMode === 'en' && !hasOrig ? 'zh' : segMode;
+    // 未保存原文（原声与主语言相同或旧任务）时：原文模式回退主语言，双语只显示主语言
+    const mode = segMode === 'orig' && !hasOrig ? 'primary' : segMode;
     activeSegs = transcript.segments;
     list.innerHTML = transcript.segments.map((s, i) => {
-      const zh = esc(s.text || '');
+      const primaryText = esc(s.text || '');
       const orig = typeof s.orig === 'string' ? s.orig.trim() : '';
       let textHtml;
-      if (mode === 'en') textHtml = esc(orig || s.text || '');
-      else if (mode === 'both' && orig) textHtml = `<span class="seg-zh">${zh}</span><span class="seg-en">${esc(orig)}</span>`;
-      else textHtml = zh;
+      if (mode === 'orig') textHtml = esc(orig || s.text || '');
+      else if (mode === 'both' && orig) textHtml = `<span class="seg-zh">${primaryText}</span><span class="seg-en">${esc(orig)}</span>`;
+      else textHtml = primaryText;
       return `<button class="seg" type="button" data-i="${i}" data-start="${s.start}"><span class="seg-time">${fmt(s.start)}</span><span class="seg-text">${textHtml}</span></button>`;
     }).join('');
     activeSegEls = Array.from(list.querySelectorAll('.seg'));
@@ -496,24 +501,25 @@ async function init(id) {
   }
 
   function renderTranscript(container, transcript) {
-    const srcLabel = {
-      asr: '语音识别',
-      'asr+llm': '语音识别 + LLM 修正',
-      'asr+translated': '语音识别 + AI 翻译',
-      'asr+llm+translated': '语音识别 + LLM 修正 + AI 翻译',
-      translated: 'AI 翻译字幕',
-      human: '人工字幕',
-      auto: '自动字幕',
-    }[transcript.source] || '字幕';
+    const srcKey = {
+      asr: 'transcript.srcAsr',
+      'asr+llm': 'transcript.srcAsrLlm',
+      'asr+translated': 'transcript.srcAsrTranslated',
+      'asr+llm+translated': 'transcript.srcAsrLlmTranslated',
+      translated: 'transcript.srcTranslated',
+      human: 'transcript.srcHuman',
+      auto: 'transcript.srcAuto',
+    }[transcript.source] || 'transcript.srcDefault';
+    const srcLabel = t(srcKey);
     const hasOrig = transcriptHasOrig(transcript);
-    if (!hasOrig && segMode === 'en') segMode = 'zh';
-    const modesHtml = SEG_MODES.map(([m, label]) => {
-      const disabled = m === 'en' && !hasOrig;
-      return `<button type="button" class="seg-mode${m === segMode ? ' active' : ''}" data-mode="${m}" aria-pressed="${m === segMode}"${disabled ? ' disabled title="该任务没有原文（原声为中文或为旧任务）"' : ''}>${label}</button>`;
+    if (!hasOrig && segMode === 'orig') segMode = 'primary';
+    const modesHtml = segModes().map(([m, label]) => {
+      const disabled = m === 'orig' && !hasOrig;
+      return `<button type="button" class="seg-mode${m === segMode ? ' active' : ''}" data-mode="${m}" aria-pressed="${m === segMode}"${disabled ? ` disabled title="${esc(t('transcript.noOrigTip'))}"` : ''}>${esc(label)}</button>`;
     }).join('');
     container.innerHTML = `<div class="transcript-note">
-        <span class="transcript-source">字幕来源：${srcLabel}（${esc(transcript.lang)}）· 点击任意一句跳转到对应位置</span>
-        <span class="seg-modes" role="group" aria-label="字幕语言">${modesHtml}</span>
+        <span class="transcript-source">${esc(t('transcript.source', { src: srcLabel, lang: transcript.lang || '' }))}</span>
+        <span class="seg-modes" role="group" aria-label="${esc(t('transcript.modesAria'))}">${modesHtml}</span>
       </div>
       <div class="transcript-list"></div>`;
     const list = container.querySelector('.transcript-list');
@@ -539,7 +545,7 @@ async function init(id) {
         <div class="opts">${q.options.map((o, oi) => `<label class="opt"><input type="radio" name="q${qi}" value="${oi}"><span>${esc(o)}</span></label>`).join('')}</div>
         <div class="q-explain" hidden></div>
       </div>`).join('')}
-      <div class="quiz-actions"><button id="quiz-submit" class="primary" type="button">提交答案</button><span id="quiz-result"></span></div>
+      <div class="quiz-actions"><button id="quiz-submit" class="primary" type="button">${esc(t('quiz.submit'))}</button><span id="quiz-result"></span></div>
     </div>`;
     container.querySelector('#quiz-submit').addEventListener('click', () => {
       let correct = 0;
@@ -558,9 +564,13 @@ async function init(id) {
         }
         const ex = box.querySelector('.q-explain');
         ex.hidden = false;
-        ex.textContent = `正确答案：${q.options[q.answer]}。${q.explanation || ''}`;
+        ex.textContent = t('quiz.correct', { answer: q.options[q.answer], explanation: q.explanation || '' });
       });
-      container.querySelector('#quiz-result').textContent = `已答 ${answered}/${quiz.questions.length}，答对 ${correct} 题`;
+      container.querySelector('#quiz-result').textContent = t('quiz.result', {
+        answered,
+        total: quiz.questions.length,
+        correct,
+      });
     });
   }
 
@@ -580,23 +590,28 @@ async function init(id) {
     if (task.status === 'running' || task.status === 'queued') {
       el.progressPanel.hidden = false;
       el.error.hidden = true;
-      el.stage.textContent = task.status === 'queued' ? '排队中，等待前一个任务完成…' : (task.stage || '生成中…');
+      el.stage.textContent = task.status === 'queued' ? t('study.progressQueued') : (stageText(task.stage) || t('study.progressGenerating'));
       el.pct.textContent = `${task.progress || 0}%`;
       el.bar.style.width = `${task.progress || 0}%`;
       cancelBtn.hidden = false;
     } else if (task.status === 'error' || task.status === 'cancelled') {
       el.progressPanel.hidden = false;
-      el.stage.textContent = task.status === 'cancelled' ? '已取消' : '生成中断';
+      el.stage.textContent = task.status === 'cancelled' ? t('study.cancelled') : t('study.interrupted');
       el.pct.textContent = '';
       el.bar.style.width = '0%';
       el.error.hidden = false;
-      const errText = task.status === 'cancelled' ? '任务已取消' : (task.error || '生成失败');
-      const cookieIssue = task.status === 'error' && /Cookie 管理|cookies? 可能已过期|Login required|Sign in to confirm|not a bot/i.test(`${task.error || ''} ${task.stage || ''}`);
-      el.error.innerHTML = `<span>${esc(errText)}${cookieIssue ? ' <a class="inline-link" href="/cookies">前往 Cookie 管理 →</a>' : ''}</span><button class="primary" id="retry-btn" type="button">重试</button>`;
+      const rawError = task.error || '';
+      const cookieIssue = task.status === 'error' && /Cookie|cookies? 可能已过期|Login required|Sign in to confirm|not a bot/i.test(`${rawError} ${task.stage || ''}`);
+      let errText;
+      if (task.status === 'cancelled') errText = t('study.taskCancelled');
+      else if (rawError === '服务重启导致生成中断，请点击重试') errText = t('study.interruptedError');
+      else if (cookieIssue) errText = t('study.errorCookie');
+      else errText = rawError || t('study.genFailed');
+      el.error.innerHTML = `<span>${esc(errText)}${cookieIssue ? ` <a class="inline-link" href="/cookies">${esc(t('study.goCookies'))}</a>` : ''}</span><button class="primary" id="retry-btn" type="button">${esc(t('study.retry'))}</button>`;
       document.getElementById('retry-btn').onclick = async () => {
         const btn = document.getElementById('retry-btn');
         btn.disabled = true;
-        btn.textContent = '重试中…';
+        btn.textContent = t('study.retrying');
         try {
           await api(`/api/tasks/${id}/retry`, { method: 'POST', body: {} });
           st.docDone = false;
@@ -609,7 +624,7 @@ async function init(id) {
         } catch (e) {
           el.error.querySelector('span').textContent = e.message;
           btn.disabled = false;
-          btn.textContent = '重试';
+          btn.textContent = t('study.retry');
         }
       };
     } else {
@@ -620,7 +635,7 @@ async function init(id) {
     }
 
     if (task.videoId) setupPlayer(task.videoId);
-    else if (!st.videoId) showPlayerError('缺少视频 ID。');
+    else if (!st.videoId) showPlayerError(t('study.missingVideoId'));
 
     if (!st.notesLoaded) {
       el.notes.value = task.notes || '';
@@ -633,21 +648,21 @@ async function init(id) {
       }
     }
 
-    const waitText = task.status === 'cancelled' ? '任务已取消，请重试' : task.status === 'error' ? '生成中断，请重试' : task.status === 'ready' ? '暂无内容' : `${task.stage || '生成中'}…`;
+    const waitText = task.status === 'cancelled' ? t('wait.cancelled') : task.status === 'error' ? t('wait.error') : task.status === 'ready' ? t('wait.readyEmpty') : t('wait.generating', { stage: stageText(task.stage) || t('status.generating') });
     if (task.doc) {
       if (!st.docDone) { renderDoc(el.panels.doc, task.doc); st.docDone = true; }
     } else if (!st.docDone) {
-      el.panels.doc.innerHTML = `<div class="placeholder">📝 预习文稿生成中…<br><small>${esc(waitText)}</small></div>`;
+      el.panels.doc.innerHTML = `<div class="placeholder">${esc(t('wait.doc'))}<br><small>${esc(waitText)}</small></div>`;
     }
     if (task.transcript) {
       if (!st.transcriptDone) { renderTranscript(el.panels.transcript, task.transcript); st.transcriptDone = true; }
     } else if (!st.transcriptDone) {
-      el.panels.transcript.innerHTML = `<div class="placeholder">🎧 语音识别字幕生成中…<br><small>${esc(waitText)}</small></div>`;
+      el.panels.transcript.innerHTML = `<div class="placeholder">${esc(t('wait.transcript'))}<br><small>${esc(waitText)}</small></div>`;
     }
     if (task.quiz) {
       if (!st.quizDone) { renderQuiz(el.panels.quiz, task.quiz); st.quizDone = true; }
     } else if (!st.quizDone) {
-      el.panels.quiz.innerHTML = `<div class="placeholder">🧠 测验题生成中…<br><small>${esc(waitText)}</small></div>`;
+      el.panels.quiz.innerHTML = `<div class="placeholder">${esc(t('wait.quiz'))}<br><small>${esc(waitText)}</small></div>`;
     }
   }
 
@@ -657,8 +672,8 @@ async function init(id) {
     try {
       task = await api(`/api/tasks/${id}`);
     } catch (e) {
-      el.title.textContent = '任务加载失败';
-      el.panels.doc.innerHTML = `<div class="placeholder">${esc(e.message)} · <a href="/">返回列表</a></div>`;
+      el.title.textContent = t('study.loadFailed');
+      el.panels.doc.innerHTML = `<div class="placeholder">${esc(e.message)} · <a href="/">${esc(t('study.backList'))}</a></div>`;
       return;
     }
     update(task);
@@ -674,11 +689,11 @@ async function init(id) {
   let favoriteBusy = false;
   function renderFavorite() {
     el.btnFavorite.hidden = false;
-    el.btnFavorite.textContent = favorite ? '★ 取消收藏' : '☆ 收藏';
+    el.btnFavorite.textContent = favorite ? t('study.favoriteRemove') : t('study.favoriteAdd');
     el.btnFavorite.classList.toggle('active', favorite);
-    el.btnFavorite.title = favorite ? '取消收藏' : '收藏';
+    el.btnFavorite.title = favorite ? t('study.favoriteRemove') : t('study.favoriteAdd');
     el.btnFavorite.setAttribute('aria-pressed', String(favorite));
-    el.btnFavorite.setAttribute('aria-label', favorite ? '取消收藏' : '收藏');
+    el.btnFavorite.setAttribute('aria-label', favorite ? t('study.favoriteRemove') : t('study.favoriteAdd'));
   }
   el.btnFavorite.addEventListener('click', async () => {
     if (favoriteBusy) return;
@@ -692,7 +707,7 @@ async function init(id) {
       favorite = !!r.favorite;
       renderFavorite();
     } catch (e) {
-      alert('收藏操作失败：' + e.message);
+      alert(t('fav.failed', { msg: e.message }));
     } finally {
       favoriteBusy = false;
       el.btnFavorite.disabled = false;

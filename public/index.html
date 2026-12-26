@@ -5,30 +5,33 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>YT 精学</title>
   <link rel="icon" href="data:,">
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/">📺 YT 精学</a>
-    <span class="brand-sub">看视频 · 先预习 · 再测验 · 同步笔记</span>
+    <span class="brand-sub" data-i18n="app.tagline">看视频 · 先预习 · 再测验 · 同步笔记</span>
     <span class="topbar-right">
-      <a class="nav-link" href="/cookies">Cookie 管理</a>
+      <span id="topbar-controls" class="topbar-controls"></span>
+      <a class="nav-link" href="/settings" data-i18n="nav.settings">设置</a>
+      <a class="nav-link" href="/cookies" data-i18n="nav.cookies">Cookie 管理</a>
       <span id="auth-slot" class="auth-slot"></span>
     </span>
   </header>
   <main id="app">
     <section class="hero">
-      <h1>YouTube 精学</h1>
-      <p>贴一个视频链接，自动生成中文字幕、预习文稿与测验题；边看边记笔记，自动保存。</p>
+      <h1 data-i18n="home.heroTitle">YouTube 精学</h1>
+      <p id="hero-sub" data-i18n="home.heroSub">贴一个视频链接，自动生成字幕、预习文稿与测验题；边看边记笔记，自动保存。</p>
       <form id="create-form" class="create-form">
-        <input id="url-input" type="text" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" spellcheck="false">
-        <button type="submit" class="primary">开始精学</button>
+        <input id="url-input" type="text" dir="ltr" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" spellcheck="false">
+        <button type="submit" class="primary" data-i18n="home.start">开始精学</button>
       </form>
       <div id="form-error" class="error-text"></div>
     </section>
     <div class="list-tabs" id="list-tabs">
-      <a class="list-tab" href="/" data-tab="all">全部精读</a>
-      <a class="list-tab" href="/?fav=1" data-tab="fav">★ 收藏的精读</a>
+      <a class="list-tab" href="/" data-tab="all" data-i18n="home.tabAll">全部精读</a>
+      <a class="list-tab" href="/?fav=1" data-tab="fav" data-i18n="home.tabFav">★ 收藏的精读</a>
     </div>
     <section id="task-list" class="task-list"></section>
     <div id="pagination" class="pagination" hidden></div>
