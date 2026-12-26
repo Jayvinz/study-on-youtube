@@ -1,4 +1,4 @@
-// YT 精学：个人 YouTube 精学站点（Go 版）。
+// Study on YouTube：个人 YouTube 精学站点（Go 版）。
 //
 // 用法：
 //
@@ -142,7 +142,7 @@ func serve() int {
 		IdleTimeout:       120 * time.Second,
 	}
 
-	fmt.Printf("YT 精学已启动: http://%s:%d（版本 %s）\n", cfg.Host, cfg.Port, version)
+	fmt.Printf("Study on YouTube 已启动: http://%s:%d（版本 %s）\n", cfg.Host, cfg.Port, version)
 	llmModel := cfg.LLM.Model
 	if llmModel == "" {
 		llmModel = "(未配置)"

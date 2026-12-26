@@ -1,7 +1,7 @@
-# YT Study
+# Study on YouTube
 
-[![CI](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Jayvinz/ytstudy)](https://github.com/Jayvinz/ytstudy/releases)
+[![CI](https://github.com/Jayvinz/study-on-youtube/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/study-on-youtube/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Jayvinz/study-on-youtube)](https://github.com/Jayvinz/study-on-youtube/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **언어 / Languages:** [简体中文](README.zh.md) | [English](README.md) | [日本語](README.ja.md) | 한국어 | [العربية](README.ar.md) | [Русский](README.ru.md) | [ไทย](README.th.md) | [Bahasa Indonesia](README.id.md)
@@ -100,7 +100,7 @@ ASR 공급자(`ASR_PROVIDER`):
 
 ## 실행
 
-서버는 Go로 구현되었습니다(`main.go` + `internal/`). 직접 의존성은 2개뿐(`modernc.org/sqlite` 순수 Go SQLite, `golang.org/x/crypto/scrypt`)이며 CGO나 Node 런타임이 필요 없습니다. 프런트엔드 `public/`은 빌드 단계 없는 네이티브 ES Module을 사용합니다. Linux / macOS / Windows 사전 빌드 바이너리는 [Releases](https://github.com/Jayvinz/ytstudy/releases)에 있습니다(`checksums.txt` 포함).
+서버는 Go로 구현되었습니다(`main.go` + `internal/`). 직접 의존성은 2개뿐(`modernc.org/sqlite` 순수 Go SQLite, `golang.org/x/crypto/scrypt`)이며 CGO나 Node 런타임이 필요 없습니다. 프런트엔드 `public/`은 빌드 단계 없는 네이티브 ES Module을 사용합니다. Linux / macOS / Windows 사전 빌드 바이너리는 [Releases](https://github.com/Jayvinz/study-on-youtube/releases)에 있습니다(`checksums.txt` 포함).
 
 ```bash
 go build -o ytstudy .              # Windows는 ytstudy.exe 생성; 릴리스 빌드는 -ldflags "-X main.version=v0.9.0"

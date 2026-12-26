@@ -1,7 +1,7 @@
-# YT Study
+# Study on YouTube
 
-[![CI](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/Jayvinz/ytstudy)](https://github.com/Jayvinz/ytstudy/releases)
+[![CI](https://github.com/Jayvinz/study-on-youtube/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/study-on-youtube/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Jayvinz/study-on-youtube)](https://github.com/Jayvinz/study-on-youtube/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Языки / Languages:** [简体中文](README.zh.md) | [English](README.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [العربية](README.ar.md) | Русский | [ไทย](README.th.md) | [Bahasa Indonesia](README.id.md)
@@ -100,7 +100,7 @@ yt-dlp метаданные/главы/превью (cookies + JS-среда д�
 
 ## Запуск
 
-Сервер реализован на Go (`main.go` + `internal/`): всего две прямые зависимости (`modernc.org/sqlite` — чистый Go SQLite, `golang.org/x/crypto/scrypt`), без CGO и без Node. Фронтенд `public/` использует нативные ES-модули без сборки. Готовые сборки для Linux / macOS / Windows — в [Releases](https://github.com/Jayvinz/ytstudy/releases) (с `checksums.txt`).
+Сервер реализован на Go (`main.go` + `internal/`): всего две прямые зависимости (`modernc.org/sqlite` — чистый Go SQLite, `golang.org/x/crypto/scrypt`), без CGO и без Node. Фронтенд `public/` использует нативные ES-модули без сборки. Готовые сборки для Linux / macOS / Windows — в [Releases](https://github.com/Jayvinz/study-on-youtube/releases) (с `checksums.txt`).
 
 ```bash
 go build -o ytstudy .              # в Windows создаёт ytstudy.exe; релизные сборки добавляют -ldflags "-X main.version=v0.9.0"

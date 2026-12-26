@@ -575,7 +575,7 @@ async function init(id) {
   }
 
   function update(task) {
-    document.title = `${task.title || 'YT 精学'} · YT 精学`;
+    document.title = `${task.title || 'Study on YouTube'} · Study on YouTube`;
     el.title.textContent = task.title || task.videoId;
     if (typeof task.favorite !== 'undefined') {
       favorite = !!task.favorite;

@@ -3,7 +3,7 @@
 ## 报告安全问题
 
 如果你发现本项目的安全漏洞，请**不要**通过公开 Issue 披露。请使用 GitHub 仓库的
-[私密漏洞报告（Security Advisory）](https://github.com/Jayvinz/ytstudy/security/advisories/new) 提交，
+[私密漏洞报告（Security Advisory）](https://github.com/Jayvinz/study-on-youtube/security/advisories/new) 提交，
 并尽量说明：
 
 - 受影响的版本或提交

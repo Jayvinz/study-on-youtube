@@ -16,6 +16,7 @@
 - 字幕管线按主语言翻译、生成预习文稿与测验；字幕 Tab 三档切换由「中文 / 英文 / 中英」改为「主语言 / 原文 / 双语」；任务开始时固定主语言，历史任务不变、重试时按当前主语言重新生成。
 - 登录、初始设置与任务相关错误响应补充稳定错误码（`login_invalid`、`setup_invalid` 等）以便前端本地化。
 - 项目文档默认语言切换为英语：GitHub 仓库首页展示英文 `README.md`，中文文档位于 `README.zh.md`，各语言文档文首导航与互相引用已同步更新。
+- **项目与仓库更名为 `study-on-youtube`**：界面、页面标题、启动日志、systemd 描述与 8 种语言文档品牌名统一为「Study on YouTube」，文档与 Issue 模板中的仓库链接更新为 `Jayvinz/study-on-youtube`。Go 模块名、二进制名 `ytstudy`、systemd 服务名与数据目录路径保持不变，现有部署与历史数据无需迁移。
 
 ## [v0.9.0] - 2026-12-26
 
@@ -50,4 +51,4 @@
 - SiliconFlow `Retry-After` 等待时间设置上限（30 秒），避免超长等待。
 - 修正过时界面/文档文案（预习文稿不再配图/抽帧）。
 
-[v0.9.0]: https://github.com/Jayvinz/ytstudy/releases/tag/v0.9.0
+[v0.9.0]: https://github.com/Jayvinz/study-on-youtube/releases/tag/v0.9.0
