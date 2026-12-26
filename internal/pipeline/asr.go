@@ -358,7 +358,7 @@ func (m *Manager) transcribeSiliconflowChunk(jobCtx context.Context, chunk chunk
 				msg:       fmt.Sprintf("SiliconFlow ASR HTTP %d: %s", resp.StatusCode, util.TruncRunes(msg, 300)),
 				retryable: resp.StatusCode == 429 || resp.StatusCode >= 500,
 			}
-			if ra := strings.TrimSpace(resp.Header.Get("Retry-After")); regexp.MustCompile(`^\d+$`).MatchString(ra) {
+			if ra := strings.TrimSpace(resp.Header.Get("Retry-After")); reRetryAfterDigit.MatchString(ra) {
 				if sec, err := strconv.Atoi(ra); err == nil {
 					e.retryAfter = time.Duration(sec) * time.Second
 				}
@@ -394,7 +394,7 @@ func (m *Manager) transcribeSiliconflowChunk(jobCtx context.Context, chunk chunk
 		if errors.As(err, &ce) {
 			retryable = ce.retryable
 			if ce.retryAfter > 0 {
-				wait = ce.retryAfter
+				wait = min(ce.retryAfter, 30*time.Second)
 			}
 		}
 		if !retryable || attempt >= sf.MaxAttempts {
@@ -408,7 +408,10 @@ func (m *Manager) transcribeSiliconflowChunk(jobCtx context.Context, chunk chunk
 	return nil, lastErr
 }
 
-var reFFmpegDuration = regexp.MustCompile(`Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)`)
+var (
+	reFFmpegDuration  = regexp.MustCompile(`Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)`)
+	reRetryAfterDigit = regexp.MustCompile(`^\d+$`)
+)
 
 // probeAudioDuration 读取音频时长（秒）：解析 ffmpeg -i 输出里的 Duration。
 func (m *Manager) probeAudioDuration(ctx context.Context, audioPath string) float64 {
@@ -457,7 +460,7 @@ func (m *Manager) pickChunkCuts(ctx context.Context, audioPath string, totalDura
 		log.Printf("[siliconflow] 静音检测失败，改用固定分片：%s", util.TruncRunes(err.Error(), 160))
 		return fixed, nil
 	}
-	for _, raw := range regexp.MustCompile(`\r?\n`).Split(out, -1) {
+	for _, raw := range reNewline.Split(out, -1) {
 		line := strings.TrimSpace(raw)
 		if mm := reSilenceStart.FindStringSubmatch(line); len(mm) == 2 {
 			v, _ := strconv.ParseFloat(mm[1], 64)

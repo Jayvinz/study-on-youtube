@@ -1,6 +1,10 @@
 # YT 精学
 
-个人 YouTube 精学站点：输入视频链接后自动在服务端完成
+[![CI](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml/badge.svg)](https://github.com/Jayvinz/ytstudy/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Jayvinz/ytstudy)](https://github.com/Jayvinz/ytstudy/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+把 YouTube 视频变成可预习、可测验、可记笔记的个人精学工作台：输入视频链接后自动在服务端完成
 
 - 通过 yt-dlp（cookies + JS 运行时）获取视频信息（标题、时长、章节、封面）与最佳音轨
 - 只下载最佳音轨（m4a 优先），**完全不下载视频文件**；ffmpeg 转成 16k 单声道音频
@@ -64,11 +68,14 @@ ASR provider（`ASR_PROVIDER`，默认 `siliconflow`：云端分片识别，失�
 
 ## 运行
 
-服务端已用 Go 重写（`main.go` + `internal/`）：仅两个 Go 依赖（`modernc.org/sqlite` 纯 Go SQLite 驱动、`golang.org/x/crypto/scrypt`），无 CGO、无 Node 运行时依赖；前端 `public/` 与全部 HTTP 接口保持原样兼容，本地 ASR 仍通过 `lib/asr.py` 调用 Python `faster-whisper`。
+服务端使用 Go 实现（`main.go` + `internal/`）：仅两个直接 Go 依赖（`modernc.org/sqlite` 纯 Go SQLite 驱动、`golang.org/x/crypto/scrypt`），无 CGO、不依赖 Node 运行时；前端 `public/` 为无构建步骤的原生 ES Module，HTTP 接口与 SQLite 表结构兼容旧版数据，本地 ASR 通过 `lib/asr.py` 调用 Python `faster-whisper`。
+
+也可以直接从 [Releases](https://github.com/Jayvinz/ytstudy/releases) 下载对应平台的预编译二进制（Linux / macOS / Windows，附 `checksums.txt`）。
 
 ```bash
-go build -o ytstudy .              # Windows 生成 ytstudy.exe
+go build -o ytstudy .              # Windows 生成 ytstudy.exe；发布构建可加 -ldflags "-X main.version=v0.9.0"
 ./ytstudy                          # 默认 http://127.0.0.1:8787
+./ytstudy version                  # 打印版本号
 ./ytstudy reset-auth               # 清除已保存的管理员账号密码（下次启动恢复初始凭据）
 ./ytstudy hash-password '你的密码'  # 生成 ADMIN_PASSWORD_HASH（可选，用于 env 指定初始密码）
 ./ytstudy retry-task <taskId>      # 命令行重试任务（运维用）
@@ -100,9 +107,10 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .
 | `internal/pipeline` | 任务队列、yt-dlp/ffmpeg 子进程、ASR provider、LLM 修正/翻译、预习文稿与测验 |
 | `internal/server` | HTTP 路由、登录门禁、安全响应头、静态/媒体服务、全部 JSON API |
 | `internal/cli` | `retry-task` 运维命令 |
-| `public/` | 前端静态页面（未改动） |
+| `public/` | 前端静态页面（原生 ES Module + CSS，无构建步骤） |
 | `lib/asr.py`、`lib/asr_modelscope.py` | 本地 faster-whisper / ModelScope 创空间 ASR 的 Python 子进程脚本 |
 | `deploy/` | systemd unit 与环境变量示例 |
+| `.github/workflows/` | CI（格式/静态检查/测试/构建）与 Release（多平台二进制）工作流 |
 
 本地运行示例（Linux/macOS）：
 
@@ -131,7 +139,7 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 | `PROXY` | 见下方优先级 | yt-dlp 使用的代理；支持逗号分隔多个候选按序故障切换（bot-check/网络错误时切换）；显式置空字符串则强制直连。默认指向本机 mihomo/Clash mixed-port `http://127.0.0.1:7890` |
 | `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` | `http://127.0.0.1:7890` | 未设置 `PROXY` 时依次读取（同时识别小写形式），也支持逗号列表 |
 | `FFMPEG` | `ffmpeg` | ffmpeg 可执行文件 |
-| `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 从 `~/.omp/agent/models.yml` 的 `open-design` provider 读取 | OpenAI 兼容的 Chat Completions 接口（直连，不走代理）；用于 ASR 修正、字幕翻译、文稿、测验 |
+| `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 未设置时尝试读取 `~/.omp/agent/models.yml` 的 `open-design` provider（兼容旧本地配置，可选） | OpenAI 兼容的 Chat Completions 接口（直连，不走代理）；用于 ASR 修正、字幕翻译、文稿、测验。生产部署请显式设置以上三个变量 |
 | `ASR_PROVIDER` | `siliconflow` | `siliconflow`（默认，云端分片 API）或 `local`（本地 faster-whisper，可作兜底/离线）或 `modelscope-studio`（创空间 gradio_api） |
 | `ASR_LOCAL_FALLBACK` | `1` | `ASR_PROVIDER=siliconflow` 时云端失败是否自动回退本地 faster-whisper；`0` 关闭（云端失败直接报错） |
 | `ASR_PYTHON` | `python3`（Windows 为 `python`） | 运行 `lib/asr.py` / `lib/asr_modelscope.py` 的 Python 解释器 |
@@ -153,7 +161,7 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 | `MODELSCOPE_API_TOKEN` | 空 | `ASR_PROVIDER=modelscope-studio` 时必填；仅通过子进程环境传递，不写日志/不进命令行 |
 | `MODELSCOPE_STUDIO_URL` | `https://gswyhq-glm-asr-nano-2512.api-inference.modelscope.net` | 创空间 gradio_api 基址 |
 | `MODELSCOPE_ASR_API` / `MODELSCOPE_SRT_API` | 空（自动发现） | 覆盖创空间 ASR / SRT 生成 API 名称 |
-| `ADMIN_PASSWORD_HASH` | 空 | 可选。仅在数据库尚无管理员凭据时作为**初始密码**（scrypt 哈希，`./ytstudy hash-password '你的密码'` 生成，兼容旧版 Node 哈希）并跳过首次设置；完成网页设置后以数据库凭据为准，此变量不再生效 |
+| `ADMIN_PASSWORD_HASH` | 空 | 可选。仅在数据库尚无管理员凭据时作为**初始密码**（scrypt 哈希，`./ytstudy hash-password '你的密码'` 生成）并跳过首次设置；完成网页设置后以数据库凭据为准，此变量不再生效 |
 | `ADMIN_PASSWORD` | 空 | 可选。同上，明文初始密码（启动时哈希写入数据库，不保留明文）；仅在尚无管理员凭据时生效 |
 | `COOKIE_SECURE` | `0` | 设为 `1` 时登录 Cookie 加 `Secure`（HTTPS 反向代理场景） |
 | `TRUST_PROXY` | `0` | 设为 `1` 时信任 `X-Forwarded-For` / `X-Forwarded-Proto`（仅可信反向代理后使用） |
@@ -173,7 +181,7 @@ PROXY= ./ytstudy            # 强制直连
 PROXY=http://127.0.0.1:7890,http://127.0.0.1:7897 ./ytstudy
 ```
 
-未配置任何代理变量时保留历史默认 `http://127.0.0.1:7890`。注意：只要设置了 `PROXY`（即使是空值）就会覆盖 `HTTPS_PROXY` 等变量；需要走代理时不要同时写 `PROXY=`。LLM 与 SiliconFlow ASR 请求由 Go HTTP 客户端直连发出（显式不走代理，与旧版 Node `fetch` 行为一致）；如 LLM 也在受限网络内，请让 `LLM_BASE_URL` 指向可达地址。启动日志会打印实际生效的代理候选（URL 中的凭据以 `***` 脱敏）。
+未配置任何代理变量时保留历史默认 `http://127.0.0.1:7890`。注意：只要设置了 `PROXY`（即使是空值）就会覆盖 `HTTPS_PROXY` 等变量；需要走代理时不要同时写 `PROXY=`。LLM 与 SiliconFlow ASR 请求由 Go HTTP 客户端直连发出（显式不走系统代理）；如 LLM 也在受限网络内，请让 `LLM_BASE_URL` 指向可达地址。启动日志会打印实际生效的代理候选（URL 中的凭据以 `***` 脱敏）。
 
 yt-dlp 每次调用（元数据/音轨）都会按候选顺序尝试；遇到 `Sign in to confirm you're not a bot`、`LOGIN_REQUIRED`、连接被重置/拒绝、超时、代理隧道失败等可重试错误时，自动切换到下一个候选并重新执行。非代理类错误不会无谓重试。
 
@@ -344,3 +352,26 @@ curl -fsS --max-time 5 http://127.0.0.1:8787/healthz >/dev/null || sudo systemct
 - 服务重启时，正在运行的任务会标记为中断，可点「重试」重新生成。
 - 任务会在媒体目录生成 `audio-src.m4a`（或 webm/opus，最佳音轨）、`audio.wav`（16k mono）、`meta.json`。重试会复用已下载的音轨，仅重跑识别阶段。预习文稿不再从原视频抽帧，不会生成 `video.mp4` / `frame-*.jpg`。
 - 本地 ASR 失败时任务会保留已下载音频并显示错误（如 `ASR_PYTHON` 未装 `faster-whisper`、模型目录不可写或模型文件缺失）；修正 env 后点「重试」即可，无需重新下载。
+
+## 开发与测试
+
+需要 Go ≥ 1.25；前端语法检查可选 Node.js，Python 脚本检查需要 Python 3。
+
+```bash
+gofmt -l .                                  # 应无输出
+go vet ./...
+go test -count=1 ./...                      # 后端单元/集成测试
+CGO_ENABLED=0 go build -o ytstudy .         # 纯 Go 构建（可交叉编译）
+for f in public/*.js; do node --check "$f"; done
+python3 -m py_compile lib/asr.py lib/asr_modelscope.py
+```
+
+CI（`.github/workflows/ci.yml`）在 push 与 PR 时自动执行 `gofmt`、`go vet`、`go test -race`、Linux 纯 Go 构建与脚本语法检查；推送 `v*` 标签会触发 `.github/workflows/release.yml` 自动构建 Linux / macOS / Windows 二进制并创建 GitHub Release。更详细的开发与贡献约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 开源与许可
+
+- 本项目基于 [MIT License](LICENSE) 开源。
+- 安全问题请按 [SECURITY.md](SECURITY.md) 私下报告，**不要**通过公开 Issue 披露。
+- 请勿在 Issue / PR / 截图中提交真实凭据：`cookies.txt`、`.env`、`/etc/ytstudy/youtube.env`、API Key、管理员密码哈希或数据库文件。
+- 版本变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+- 本项目仅供个人学习与自用部署。下载与使用 YouTube 内容时请遵守所在地区法律法规与 YouTube 服务条款，尊重创作者权益。

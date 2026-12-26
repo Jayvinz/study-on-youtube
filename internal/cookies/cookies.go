@@ -36,9 +36,15 @@ type AnalyzeResult struct {
 	Domains  []DomainCount `json:"domains"`
 }
 
+var reCookieNewline = regexp.MustCompile(`\r?\n`)
+
+// httpOnlyPrefix 是浏览器扩展导出 Netscape cookies 时给 HttpOnly cookie 加的行前缀，
+// 形如 `#HttpOnly_.youtube.com\tTRUE\t...`：它不是注释，而是有效 cookie 行。
+const httpOnlyPrefix = "#HttpOnly_"
+
 // Analyze 解析并校验 Netscape 格式 cookies 文本。
 func Analyze(text string) AnalyzeResult {
-	lines := regexp.MustCompile(`\r?\n`).Split(text, -1)
+	lines := reCookieNewline.Split(text, -1)
 	total := 0
 	youtube := 0
 	hasLogin := false
@@ -48,10 +54,16 @@ func Analyze(text string) AnalyzeResult {
 
 	for _, raw := range lines {
 		line := strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "#") {
+		if line == "" {
 			continue
 		}
-		parts := strings.Split(raw, "\t")
+		cookieLine := line
+		if strings.HasPrefix(line, httpOnlyPrefix) {
+			cookieLine = strings.TrimPrefix(line, httpOnlyPrefix)
+		} else if strings.HasPrefix(line, "#") {
+			continue
+		}
+		parts := strings.Split(cookieLine, "\t")
 		if len(parts) < 7 {
 			badLines++
 			continue
@@ -154,16 +166,16 @@ func WriteFile(cookieFile, text string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp := fmt.Sprintf("%s.%d.tmp", cookieFile, os.Getpid())
 	content := text
 	if !strings.HasSuffix(content, "\n") {
 		content += "\n"
 	}
-	cleanup := func() { _ = os.Remove(tmp) }
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	f, err := os.CreateTemp(dir, filepath.Base(cookieFile)+".*.tmp")
 	if err != nil {
 		return err
 	}
+	tmp := f.Name()
+	cleanup := func() { _ = os.Remove(tmp) }
 	if _, err := f.WriteString(content); err != nil {
 		_ = f.Close()
 		cleanup()

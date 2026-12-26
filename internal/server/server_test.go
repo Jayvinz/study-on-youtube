@@ -223,7 +223,7 @@ func TestSecurityHeadersAndStaticWhitelist(t *testing.T) {
 	}
 
 	// 白名单之外的路径 / 敏感文件不能访问
-	for _, p := range []string{"/data/studytube.db", "/cookies.txt", "/../server.js", "/deploy/youtube.service", "/lib/asr.py"} {
+	for _, p := range []string{"/data/studytube.db", "/cookies.txt", "/../server.js", "/deploy/youtube.service", "/lib/asr.py", "/go.mod", "/something.js", "/nonexistent.html"} {
 		resp, _ := e.do("GET", p, "", cookie)
 		if resp.StatusCode != 404 {
 			t.Errorf("%s 应不可访问（404），得到 %d", p, resp.StatusCode)
@@ -451,6 +451,42 @@ func TestTaskLifecycle(t *testing.T) {
 	resp, _ = e.do("DELETE", "/api/tasks/"+id, "", cookie)
 	if resp.StatusCode != 404 {
 		t.Fatalf("重复删除应 404: %d", resp.StatusCode)
+	}
+}
+
+func TestCancelDoesNotOverrideFinishedTask(t *testing.T) {
+	e := newTestServer(t, nil)
+	cookie := e.login()
+	resp, data := e.do("POST", "/api/tasks", `{"url":"dQw4w9WgXcQ"}`, cookie)
+	if resp.StatusCode != 201 {
+		t.Fatalf("创建任务失败: %d %s", resp.StatusCode, data)
+	}
+	id := decodeJSON(t, data)["id"].(string)
+	// 等待后台管线失败，再把任务置为已完成，模拟“恰好完成时收到取消请求”
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		row, err := e.store.GetTaskRow(id)
+		if err == nil && row != nil && row.Status != "queued" && row.Status != "running" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("任务未结束")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if err := e.store.UpdateTask(id, map[string]any{"status": "ready", "stage": "完成", "progress": 100}); err != nil {
+		t.Fatal(err)
+	}
+	resp, data = e.do("POST", "/api/tasks/"+id+"/cancel", `{}`, cookie)
+	if resp.StatusCode != 200 {
+		t.Fatalf("取消接口应 200: %d %s", resp.StatusCode, data)
+	}
+	if st := decodeJSON(t, data)["status"]; st != "ready" {
+		t.Fatalf("已完成的任务不应被取消覆盖: %s", data)
+	}
+	row, _ := e.store.GetTaskRow(id)
+	if row == nil || row.Status != "ready" {
+		t.Fatalf("数据库中任务应保持 ready: %+v", row)
 	}
 }
 

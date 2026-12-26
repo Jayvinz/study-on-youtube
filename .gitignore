@@ -1,7 +1,25 @@
+# 运行时数据（数据库、媒体、模型、cookies）
 data/
 cookies.txt
 *.log
+*.db
+*.db-*
+
+# 本地二进制与工具
 bin/yt-dlp*
-.workbuddy/
 /ytstudy
 /ytstudy.exe
+/ytstudy-*
+
+# 环境变量与密钥（切勿提交真实凭据）
+.env
+.env.*
+*.env
+!deploy/*.env.example
+
+# 本地工具与缓存
+.workbuddy/
+.venv/
+venv/
+__pycache__/
+*.pyc

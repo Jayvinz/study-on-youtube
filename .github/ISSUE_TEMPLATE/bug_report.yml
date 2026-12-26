@@ -1,0 +1,46 @@
+name: 问题反馈
+description: 报告一个可复现的错误或异常行为
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请确认：
+        - 这是安全问题请**不要**在这里公开，请按 [SECURITY.md](../SECURITY.md) 私下报告；
+        - 请**不要**粘贴 `cookies.txt`、API Key、密码哈希或真实 `.env` 内容。
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: "`./ytstudy version` 或 release 标签"
+      placeholder: "v0.9.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: deploy
+    attributes:
+      label: 部署方式
+      options:
+        - systemd（Linux 服务器）
+        - 直接运行二进制
+        - 其他（请在描述中说明）
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 问题描述与复现步骤
+      description: 发生了什么、期望是什么、如何复现
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志（已脱敏）
+      description: "`journalctl -u youtube.service` 或终端输出；请去掉密钥、cookies、个人信息"
+      render: text
+  - type: textarea
+    id: env
+    attributes:
+      label: 环境信息
+      description: 操作系统、ASR provider、是否使用 cookies / 代理等

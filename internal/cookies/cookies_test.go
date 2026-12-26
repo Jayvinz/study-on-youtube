@@ -45,6 +45,24 @@ func TestAnalyzeInvalid(t *testing.T) {
 	}
 }
 
+func TestAnalyzeHttpOnlyPrefix(t *testing.T) {
+	// 浏览器扩展导出的 HttpOnly cookie 带 "#HttpOnly_" 前缀，必须按有效行解析而不是当注释跳过
+	text := "# Netscape HTTP Cookie File\n" +
+		"#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tSID\thttp-only-sid\n" +
+		"#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\t__Secure-3PSID\thttp-only-3psid\n" +
+		"# this is a real comment\n"
+	r := Analyze(text)
+	if !r.OK || r.Error != "" {
+		t.Fatalf("仅含 HttpOnly 登录态 cookie 的文件应校验通过: %+v", r)
+	}
+	if r.Total != 2 || r.YouTube != 2 || !r.HasLogin || r.BadLines != 0 {
+		t.Fatalf("HttpOnly 前缀行统计不对: %+v", r)
+	}
+	if len(r.Domains) != 1 || r.Domains[0].Domain != ".youtube.com" || r.Domains[0].Count != 2 {
+		t.Fatalf("域名应去掉 #HttpOnly_ 前缀: %+v", r.Domains)
+	}
+}
+
 func TestReadStatusAndWrite(t *testing.T) {
 	if st := ReadStatus(""); st.Configured || st.Exists || st.Summary != nil {
 		t.Fatalf("未配置应返回 configured=false: %+v", st)

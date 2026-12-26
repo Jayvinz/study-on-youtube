@@ -1,0 +1,38 @@
+# 更新日志
+
+本文件记录项目的显著变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [v0.9.0] - 2026-12-26
+
+首个开源版本：服务端使用 Go 实现，输入 YouTube 链接后自动完成字幕、预习文稿、测验与笔记的完整学习工作台。
+
+### 新增
+
+- **完整学习管线**：yt-dlp 获取视频信息与最佳音轨（仅下载音频，不下载视频）→ ffmpeg 转 16k 单声道 WAV → ASR 识别 → LLM 修正识别错误 → 非中文内容翻译为简体中文 → 生成中文预习文稿（章节、要点、术语、思考题）→ 生成单选题测验及解析。
+- **ASR 多 provider**：默认 SiliconFlow 云端分片识别（静音切点分片、并发上传、失败重试，失败自动回退本地 `faster-whisper`）；也支持纯本地 `faster-whisper`（CPU int8）与实验性 ModelScope 创空间调用器。
+- **前端学习页**：YouTube IFrame 播放器 + 同步字幕（中/英/中英三档）、章节跳转、Markdown 笔记实时预览与自动保存、收藏与分页列表、宽屏/全屏切换。
+- **Cookie 管理页 `/cookies`**：查看 cookies 状态（不回显 cookie 值）、拖拽上传 Netscape 格式 `cookies.txt` 预检并原子写入。
+- **管理员登录保护**：默认启用；初始账号 `admin` / 初始密码 `123abc`，首次登录强制完成一次性账号密码设置；scrypt 哈希保存在 SQLite `settings` 表；会话、登录限流、安全响应头、可选 `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` 初始密码、`ytstudy reset-auth` 重置命令。
+- **运维能力**：单并发任务队列（可取消/重试/断点复用已下载音轨）、`/healthz` 健康检查、`ytstudy retry-task <taskId>` 命令行重试、systemd unit 与 env 示例。
+- **命令行子命令**：`serve`（默认）、`version`、`hash-password <密码>`、`reset-auth`、`retry-task <taskId>`。
+- **开源配套**：MIT License、CI（gofmt / vet / test -race / 纯 Go 构建 / 脚本语法检查）、Release 工作流（多平台二进制与校验和）、SECURITY.md、CONTRIBUTING.md。
+
+### 技术要点
+
+- 纯 Go、无 CGO，仅两个直接依赖：`modernc.org/sqlite`、`golang.org/x/crypto`。
+- 兼容旧版 SQLite 表结构（打开时自动补列/建表），旧数据与笔记不丢失。
+- 本地 ASR 通过 `lib/asr.py` 调用 Python `faster-whisper` 子进程。
+
+### 修复（开源前审查）
+
+- Netscape cookies 中带 `#HttpOnly_` 前缀的有效 cookie 行不再被当成注释跳过（后端与前端预检一致）。
+- 登录页 `next` 参数仅允许同源站内路径，防止 `//evil.com`、`/\evil.com` 等开放重定向。
+- 服务端 panic 不再向客户端回显内部信息（仅记录日志并返回通用错误）。
+- 静态文件服务改为固定白名单，与文档描述一致。
+- 取消任务改为条件状态更新，避免覆盖恰好已完成的任务；任务收尾同样使用条件更新。
+- HTTP 服务增加 `ReadHeaderTimeout` / `ReadTimeout` / `IdleTimeout`，降低慢连接风险。
+- cookies 原子写入改用 `os.CreateTemp` 临时文件，避免并发上传时的临时文件名冲突。
+- SiliconFlow `Retry-After` 等待时间设置上限（30 秒），避免超长等待。
+- 修正过时界面/文档文案（预习文稿不再配图/抽帧）。
+
+[v0.9.0]: https://github.com/Jayvinz/ytstudy/releases/tag/v0.9.0

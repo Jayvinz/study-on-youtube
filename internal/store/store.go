@@ -117,6 +117,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   doc_json TEXT,
   quiz_json TEXT,
   meta_json TEXT,
+  favorite INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -386,8 +387,8 @@ func (s *Store) CreateTask(id, taskURL, videoID, title, thumbnail string) (*Task
 	return s.GetTask(id)
 }
 
-// UpdateTask 更新任务的若干字段（仅白名单列；值为 nil 表示写入 NULL）。
-func (s *Store) UpdateTask(id string, fields map[string]any) error {
+// buildUpdate 按列白名单生成 SET 子句与参数（值为 nil 表示写入 NULL）。
+func buildUpdate(fields map[string]any) (string, []any) {
 	keys := make([]string, 0, len(fields))
 	for k := range fields {
 		if updatable[k] {
@@ -395,18 +396,51 @@ func (s *Store) UpdateTask(id string, fields map[string]any) error {
 		}
 	}
 	if len(keys) == 0 {
-		return nil
+		return "", nil
 	}
 	sort.Strings(keys)
 	sets := make([]string, 0, len(keys))
-	args := make([]any, 0, len(keys)+1)
+	args := make([]any, 0, len(keys))
 	for _, k := range keys {
 		sets = append(sets, k+" = ?")
 		args = append(args, fields[k])
 	}
+	return strings.Join(sets, ", "), args
+}
+
+// UpdateTask 更新任务的若干字段（仅白名单列；值为 nil 表示写入 NULL）。
+func (s *Store) UpdateTask(id string, fields map[string]any) error {
+	setClause, args := buildUpdate(fields)
+	if setClause == "" {
+		return nil
+	}
 	args = append(args, id)
-	_, err := s.db.Exec(`UPDATE tasks SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)
+	_, err := s.db.Exec(`UPDATE tasks SET `+setClause+` WHERE id = ?`, args...)
 	return err
+}
+
+// UpdateTaskIfStatus 仅当任务当前状态在 statuses 中时才更新字段，返回是否实际更新。
+// 用于取消/完成等并发状态流转，避免已取消或已完成的状态被后到的写入覆盖。
+func (s *Store) UpdateTaskIfStatus(id string, statuses []string, fields map[string]any) (bool, error) {
+	setClause, args := buildUpdate(fields)
+	if setClause == "" || len(statuses) == 0 {
+		return false, nil
+	}
+	args = append(args, id)
+	ph := make([]string, len(statuses))
+	for i, st := range statuses {
+		ph[i] = "?"
+		args = append(args, st)
+	}
+	res, err := s.db.Exec(`UPDATE tasks SET `+setClause+` WHERE id = ? AND status IN (`+strings.Join(ph, ", ")+`)`, args...)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }
 
 // SetFavorite 设置任务收藏状态。

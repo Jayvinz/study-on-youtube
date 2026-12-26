@@ -4,6 +4,7 @@
 //
 //	ytstudy                         启动 HTTP 服务（默认 http://127.0.0.1:8787）
 //	ytstudy serve                   同上
+//	ytstudy version                 打印版本号
 //	ytstudy hash-password <密码>     生成可写入 ADMIN_PASSWORD_HASH 的 scrypt 哈希
 //	ytstudy reset-auth              清除已保存的管理员账号密码（下次启动恢复初始凭据）
 //	ytstudy retry-task <taskId>     命令行重试某个任务并打印阶段/进度日志
@@ -32,6 +33,9 @@ import (
 	"ytstudy/internal/store"
 )
 
+// version 在发布构建时通过 -ldflags "-X main.version=v0.9.0" 注入。
+var version = "dev"
+
 func main() {
 	args := os.Args[1:]
 	cmd := "serve"
@@ -41,6 +45,8 @@ func main() {
 	switch cmd {
 	case "serve":
 		os.Exit(serve())
+	case "version", "--version", "-v":
+		fmt.Println(version)
 	case "hash-password":
 		if len(args) < 2 || args[1] == "" {
 			fmt.Fprintln(os.Stderr, "用法: ytstudy hash-password <密码>")
@@ -61,7 +67,7 @@ func main() {
 		}
 		os.Exit(retryTask(args[1]))
 	default:
-		fmt.Fprintf(os.Stderr, "未知子命令: %s\n用法: ytstudy [serve | hash-password <密码> | reset-auth | retry-task <taskId>]\n", cmd)
+		fmt.Fprintf(os.Stderr, "未知子命令: %s\n用法: ytstudy [serve | version | hash-password <密码> | reset-auth | retry-task <taskId>]\n", cmd)
 		os.Exit(2)
 	}
 }
@@ -128,9 +134,14 @@ func serve() int {
 		return 1
 	}
 
-	httpServer := &http.Server{Handler: srv}
+	httpServer := &http.Server{
+		Handler:           srv,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
 
-	fmt.Printf("YT 精学已启动: http://%s:%d\n", cfg.Host, cfg.Port)
+	fmt.Printf("YT 精学已启动: http://%s:%d（版本 %s）\n", cfg.Host, cfg.Port, version)
 	llmModel := cfg.LLM.Model
 	if llmModel == "" {
 		llmModel = "(未配置)"

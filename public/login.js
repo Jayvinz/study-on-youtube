@@ -17,7 +17,14 @@ const DEFAULT_PASSWORD = '123abc';
 
 function nextUrl() {
   const next = new URLSearchParams(location.search).get('next') || '/';
-  return next.startsWith('/') && !next.startsWith('//') ? next : '/';
+  // 仅允许站内路径：解析后必须与当前 origin 相同，避免 `//evil.com`、`/\evil.com` 等开放重定向
+  try {
+    const u = new URL(next, location.origin);
+    if (u.origin !== location.origin) return '/';
+    return u.pathname + u.search + u.hash;
+  } catch {
+    return '/';
+  }
 }
 
 function showSetup() {
