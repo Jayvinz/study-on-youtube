@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/Jayvinz/ytstudy)](https://github.com/Jayvinz/ytstudy/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**언어 / Languages:** [简体中文](README.md) | [English](README.en.md) | [日本語](README.ja.md) | 한국어 | [العربية](README.ar.md) | [Русский](README.ru.md) | [ไทย](README.th.md) | [Bahasa Indonesia](README.id.md)
+**언어 / Languages:** [简体中文](README.zh.md) | [English](README.md) | [日本語](README.ja.md) | 한국어 | [العربية](README.ar.md) | [Русский](README.ru.md) | [ไทย](README.th.md) | [Bahasa Indonesia](README.id.md)
 
 YouTube 동영상을 예습·퀴즈·노트가 가능한 개인 학습 워크벤치로 바꿉니다. 동영상 링크를 붙여 넣으면 서버가 자동으로 다음을 수행합니다.
 
@@ -137,7 +137,7 @@ go test ./...                      # 테스트 실행
 | `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` | 비어 있음 | 설정 전 선택적 초기 관리자 비밀번호(DB에 자격 증명이 없을 때만 사용) |
 | `COOKIE_SECURE` / `TRUST_PROXY` / `ALLOW_INSECURE_NO_AUTH` | `0` | HTTPS 쿠키 플래그 / 리버스 프록시 헤더 신뢰 / 로그인 비활성화(로컬 디버깅 전용) |
 
-전체 변수 목록(분할, 타임아웃, ModelScope 옵션 포함)은 [중국어 README](README.md#配置环境变量)에 있습니다.
+전체 변수 목록(분할, 타임아웃, ModelScope 옵션 포함)은 [중국어 README](README.zh.md#配置环境变量)에 있습니다.
 
 ## 보안
 
@@ -157,7 +157,7 @@ go test ./...                      # 테스트 실행
 5. `deploy/youtube.service`를 `/etc/systemd/system/youtube.service`로 설치, `systemctl daemon-reload && systemctl enable --now youtube.service`.
 6. 상태 확인: `curl -fsS http://127.0.0.1:8787/healthz` (정상이면 200, 아니면 503, `primaryLanguage`, `auth`, `queue`, 실행 파일 확인 포함).
 
-자세한 단계별 명령, Nginx 리버스 프록시 예시, 모델 다운로드 및 문제 해결은 [중국어 README](README.md)를 참고하세요.
+자세한 단계별 명령, Nginx 리버스 프록시 예시, 모델 다운로드 및 문제 해결은 [중국어 README](README.zh.md)를 참고하세요.
 
 ## 개발 및 테스트
 

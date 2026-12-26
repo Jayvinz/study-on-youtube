@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/Jayvinz/ytstudy)](https://github.com/Jayvinz/ytstudy/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**اللغات / Languages:** [简体中文](README.md) | [English](README.en.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | العربية | [Русский](README.ru.md) | [ไทย](README.th.md) | [Bahasa Indonesia](README.id.md)
+**اللغات / Languages:** [简体中文](README.zh.md) | [English](README.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | العربية | [Русский](README.ru.md) | [ไทย](README.th.md) | [Bahasa Indonesia](README.id.md)
 
 حوّل فيديوهات YouTube إلى مساحة عمل دراسية شخصية للمراجعة والاختبارات والملاحظات. بعد لصق رابط الفيديو يقوم الخادم تلقائيًا بما يلي:
 
@@ -137,7 +137,7 @@ go test ./...                      # تشغيل الاختبارات
 | `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` | فارغ | كلمة مرور مدير ابتدائية اختيارية قبل الإعداد؛ تُستخدم فقط عندما لا تحتوي القاعدة على بيانات اعتماد |
 | `COOKIE_SECURE` / `TRUST_PROXY` / `ALLOW_INSECURE_NO_AUTH` | `0` | علم كوكيز HTTPS / الثقة بترويسات البروكسي العكسي / تعطيل تسجيل الدخول (لتصحيح محلي فقط) |
 
-القائمة الكاملة للمتغيرات (بما فيها التقسيم والمهلات وخيارات ModelScope) في [الـ README الصيني](README.md#配置环境变量).
+القائمة الكاملة للمتغيرات (بما فيها التقسيم والمهلات وخيارات ModelScope) في [الـ README الصيني](README.zh.md#配置环境变量).
 
 ## الأمان
 
@@ -157,7 +157,7 @@ go test ./...                      # تشغيل الاختبارات
 5. ثبّت `deploy/youtube.service` باسم `/etc/systemd/system/youtube.service` ثم `systemctl daemon-reload && systemctl enable --now youtube.service`.
 6. فحص الصحة: `curl -fsS http://127.0.0.1:8787/healthz` (يعيد 200 إذا كان سليمًا و503 خلاف ذلك، مع `primaryLanguage` و`auth` و`queue` وفحوص الملفات التنفيذية).
 
-الأوامر التفصيلية ومثال بروكسي Nginx العكسي وملاحظات تنزيل النماذج واستكشاف الأخطاء في [الـ README الصيني](README.md).
+الأوامر التفصيلية ومثال بروكسي Nginx العكسي وملاحظات تنزيل النماذج واستكشاف الأخطاء في [الـ README الصيني](README.zh.md).
 
 ## التطوير والاختبارات
 

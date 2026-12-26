@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/Jayvinz/ytstudy)](https://github.com/Jayvinz/ytstudy/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Языки / Languages:** [简体中文](README.md) | [English](README.en.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [العربية](README.ar.md) | Русский | [ไทย](README.th.md) | [Bahasa Indonesia](README.id.md)
+**Языки / Languages:** [简体中文](README.zh.md) | [English](README.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [العربية](README.ar.md) | Русский | [ไทย](README.th.md) | [Bahasa Indonesia](README.id.md)
 
 Превращает видео YouTube в личный учебный кабинет с конспектом, тестами и заметками. После вставки ссылки на видео сервер автоматически:
 
@@ -137,7 +137,7 @@ go test ./...                      # запустить тесты
 | `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` | пусто | Необязательный начальный пароль администратора до настройки; действует только пока в БД нет учётных данных |
 | `COOKIE_SECURE` / `TRUST_PROXY` / `ALLOW_INSECURE_NO_AUTH` | `0` | Флаг HTTPS для cookie / доверять заголовкам прокси / отключить вход (только локальная отладка) |
 
-Полный список переменных (включая сегментацию, таймауты и параметры ModelScope) — в [китайском README](README.md#配置环境变量).
+Полный список переменных (включая сегментацию, таймауты и параметры ModelScope) — в [китайском README](README.zh.md#配置环境变量).
 
 ## Безопасность
 
@@ -157,7 +157,7 @@ go test ./...                      # запустить тесты
 5. Установите `deploy/youtube.service` как `/etc/systemd/system/youtube.service`, выполните `systemctl daemon-reload && systemctl enable --now youtube.service`.
 6. Проверка: `curl -fsS http://127.0.0.1:8787/healthz` (200 если здоров, иначе 503; содержит `primaryLanguage`, `auth`, `queue` и проверку исполняемых файлов).
 
-Подробные команды, пример реверс-прокси Nginx, заметки о моделях и устранение проблем — в [китайском README](README.md).
+Подробные команды, пример реверс-прокси Nginx, заметки о моделях и устранение проблем — в [китайском README](README.zh.md).
 
 ## Разработка и тесты
 

@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/Jayvinz/ytstudy)](https://github.com/Jayvinz/ytstudy/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**ภาษา / Languages:** [简体中文](README.md) | [English](README.en.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [العربية](README.ar.md) | [Русский](README.ru.md) | ไทย | [Bahasa Indonesia](README.id.md)
+**ภาษา / Languages:** [简体中文](README.zh.md) | [English](README.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [العربية](README.ar.md) | [Русский](README.ru.md) | ไทย | [Bahasa Indonesia](README.id.md)
 
 เปลี่ยนวิดีโอ YouTube ให้เป็นเวิร์กเบนช์การเรียนส่วนตัวที่มีทั้งการเตรียมเรียน แบบทดสอบ และบันทึกย่อ เมื่อวางลิงก์วิดีโอ เซิร์ฟเวอร์จะดำเนินการอัตโนมัติ:
 
@@ -137,7 +137,7 @@ go test ./...                      # รันการทดสอบ
 | `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` | ว่าง | รหัสผ่านผู้ดูแลเริ่มต้นทางเลือกก่อนตั้งค่า ใช้เฉพาะเมื่อฐานข้อมูลยังไม่มีข้อมูลรับรอง |
 | `COOKIE_SECURE` / `TRUST_PROXY` / `ALLOW_INSECURE_NO_AUTH` | `0` | แฟล็กคุกกี้ HTTPS / เชื่อส่วนหัวพร็อกซีย้อนกลับ / ปิดการเข้าสู่ระบบ (สำหรับดีบักในเครื่องเท่านั้น) |
 
-รายการตัวแปรทั้งหมด (รวมการแบ่งช่วง เวลา และตัวเลือก ModelScope) อยู่ใน [README ภาษาจีน](README.md#配置环境变量)
+รายการตัวแปรทั้งหมด (รวมการแบ่งช่วง เวลา และตัวเลือก ModelScope) อยู่ใน [README ภาษาจีน](README.zh.md#配置环境变量)
 
 ## ความปลอดภัย
 
@@ -157,7 +157,7 @@ go test ./...                      # รันการทดสอบ
 5. ติดตั้ง `deploy/youtube.service` เป็น `/etc/systemd/system/youtube.service` แล้ว `systemctl daemon-reload && systemctl enable --now youtube.service`
 6. ตรวจสุขภาพ: `curl -fsS http://127.0.0.1:8787/healthz` (คืน 200 หากปกติ 503 หากไม่ปกติ พร้อม `primaryLanguage`, `auth`, `queue` และการตรวจโปรแกรม)
 
-คำสั่งทีละขั้น ตัวอย่าง Nginx reverse proxy หมายเหตุการดาวน์โหลดโมเดล และการแก้ปัญหา อยู่ใน [README ภาษาจีน](README.md)
+คำสั่งทีละขั้น ตัวอย่าง Nginx reverse proxy หมายเหตุการดาวน์โหลดโมเดล และการแก้ปัญหา อยู่ใน [README ภาษาจีน](README.zh.md)
 
 ## การพัฒนาและการทดสอบ
 

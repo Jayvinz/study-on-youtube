@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/Jayvinz/ytstudy)](https://github.com/Jayvinz/ytstudy/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**言語 / Languages:** [简体中文](README.md) | [English](README.en.md) | 日本語 | [한국어](README.ko.md) | [العربية](README.ar.md) | [Русский](README.ru.md) | [ไทย](README.th.md) | [Bahasa Indonesia](README.id.md)
+**言語 / Languages:** [简体中文](README.zh.md) | [English](README.md) | 日本語 | [한국어](README.ko.md) | [العربية](README.ar.md) | [Русский](README.ru.md) | [ไทย](README.th.md) | [Bahasa Indonesia](README.id.md)
 
 YouTube の動画を「予習・クイズ・メモ」ができる個人用学習ワークベンチに変えるツールです。動画リンクを貼ると、サーバー側で自動的に以下を実行します。
 
@@ -133,7 +133,7 @@ go test ./...                      # テスト実行
 | `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` | 空 | 設定前の任意の初期管理者パスワード（DB に認証情報がない場合のみ有効） |
 | `COOKIE_SECURE` / `TRUST_PROXY` / `ALLOW_INSECURE_NO_AUTH` | `0` | HTTPS Cookie / リバースプロキシ信頼 / ログイン無効化（ローカル検証用のみ） |
 
-分割長・タイムアウト・ModelScope オプションなど全変数は[中国語 README](README.md#配置环境变量)を参照してください。
+分割長・タイムアウト・ModelScope オプションなど全変数は[中国語 README](README.zh.md#配置环境变量)を参照してください。
 
 ## セキュリティ
 
@@ -153,7 +153,7 @@ go test ./...                      # テスト実行
 5. `deploy/youtube.service` を `/etc/systemd/system/youtube.service` に配置し、`systemctl daemon-reload && systemctl enable --now youtube.service`。
 6. ヘルスチェック：`curl -fsS http://127.0.0.1:8787/healthz`（正常なら 200、異常なら 503。`primaryLanguage`、`auth`、`queue`、実行ファイル確認を含む）。
 
-詳細な手順、Nginx リバースプロキシ例、モデルダウンロード、トラブルシューティングは[中国語 README](README.md)を参照してください。
+詳細な手順、Nginx リバースプロキシ例、モデルダウンロード、トラブルシューティングは[中国語 README](README.zh.md)を参照してください。
 
 ## 開発とテスト
 
