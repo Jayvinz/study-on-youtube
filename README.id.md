@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/Jayvinz/ytstudy)](https://github.com/Jayvinz/ytstudy/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Bahasa / Languages:** [简体中文](README.md) | [English](README.en.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [العربية](README.ar.md) | [Русский](README.ru.md) | [ไทย](README.th.md) | Bahasa Indonesia
+**Bahasa / Languages:** [简体中文](README.zh.md) | [English](README.md) | [日本語](README.ja.md) | [한국어](README.ko.md) | [العربية](README.ar.md) | [Русский](README.ru.md) | [ไทย](README.th.md) | Bahasa Indonesia
 
 Ubah video YouTube menjadi ruang belajar pribadi dengan pratinjau, kuis, dan catatan. Setelah Anda menempelkan tautan video, server otomatis:
 
@@ -137,7 +137,7 @@ Saat pertama kali start, masuk dengan nama pengguna default `admin` / kata sandi
 | `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` | kosong | Kata sandi admin awal opsional sebelum penyiapan; hanya berlaku selama DB belum punya kredensial |
 | `COOKIE_SECURE` / `TRUST_PROXY` / `ALLOW_INSECURE_NO_AUTH` | `0` | Flag cookie HTTPS / percaya header proksi balik / matikan login (hanya debug lokal) |
 
-Daftar lengkap variabel (termasuk pemecahan, batas waktu, dan opsi ModelScope) ada di [README Tionghoa](README.md#配置环境变量).
+Daftar lengkap variabel (termasuk pemecahan, batas waktu, dan opsi ModelScope) ada di [README Tionghoa](README.zh.md#配置环境变量).
 
 ## Keamanan
 
@@ -157,7 +157,7 @@ Daftar lengkap variabel (termasuk pemecahan, batas waktu, dan opsi ModelScope) a
 5. Pasang `deploy/youtube.service` sebagai `/etc/systemd/system/youtube.service`, lalu `systemctl daemon-reload && systemctl enable --now youtube.service`.
 6. Pemeriksaan kesehatan: `curl -fsS http://127.0.0.1:8787/healthz` (200 jika sehat, 503 jika tidak, termasuk `primaryLanguage`, `auth`, `queue`, dan pemeriksaan executable).
 
-Perintah langkah demi langkah, contoh reverse proxy Nginx, catatan unduhan model, dan pemecahan masalah ada di [README Tionghoa](README.md).
+Perintah langkah demi langkah, contoh reverse proxy Nginx, catatan unduhan model, dan pemecahan masalah ada di [README Tionghoa](README.zh.md).
 
 ## Pengembangan & pengujian
 
