@@ -99,7 +99,7 @@ ASR プロバイダー（`ASR_PROVIDER`）：`siliconflow`（既定、クラウ�
 サーバーは Go 実装（`main.go` + `internal/`）です。直接の Go 依存は 2 つだけ（`modernc.org/sqlite` の純 Go SQLite ドライバー、`golang.org/x/crypto/scrypt`）で、CGO も Node ランタイムも不要です。フロントエンド `public/` はビルド不要のネイティブ ES Module です。Linux / macOS / Windows のビルド済みバイナリは [Releases](https://github.com/Jayvinz/study-on-youtube/releases) にあります（`checksums.txt` 付き）。
 
 ```bash
-go build -o ytstudy .              # Windows では ytstudy.exe。リリースビルドは -ldflags "-X main.version=v0.10.0"
+go build -o ytstudy .              # Windows では ytstudy.exe。リリースビルドは -ldflags "-X main.version=v0.11.0"
 ./ytstudy                          # 既定 http://127.0.0.1:8787
 ./ytstudy version                  # バージョン表示
 ./ytstudy reset-auth               # 保存済み管理者認証情報を削除（次回起動で初期認証情報に戻る）

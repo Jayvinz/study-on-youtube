@@ -223,7 +223,7 @@ func TestSecurityHeadersAndStaticWhitelist(t *testing.T) {
 	}
 
 	// 白名单之外的路径 / 敏感文件不能访问
-	for _, p := range []string{"/data/studytube.db", "/cookies.txt", "/../server.js", "/deploy/youtube.service", "/lib/asr.py", "/go.mod", "/something.js", "/nonexistent.html"} {
+	for _, p := range []string{"/data/studytube.db", "/cookies.txt", "/../server.js", "/deploy/youtube.service", "/lib/asr_modelscope.py", "/go.mod", "/something.js", "/nonexistent.html"} {
 		resp, _ := e.do("GET", p, "", cookie)
 		if resp.StatusCode != 404 {
 			t.Errorf("%s 应不可访问（404），得到 %d", p, resp.StatusCode)

@@ -28,12 +28,12 @@ type LLMConfig struct {
 type ASRConfig struct {
 	Provider       string
 	LocalFallback  bool
-	Python         string
-	Script         string
-	Model          string
+	Python         string // modelscope-studio 的 Python 解释器
+	Bin            string // 本地 TinyASR 命令行程序（tinyasr-cli）
+	Model          string // TinyASR 语言包名，逗号分隔（如 zh,en-ru-uk）
 	Lang           string
 	ModelDir       string
-	ComputeType    string
+	ModelBaseURL   string // TinyASR 模型下载基址；显式置空则禁用自动下载
 	Threads        int
 	LLMFix         bool
 	FixBatch       int
@@ -336,6 +336,7 @@ func loadASR(get Getenv, root, dataDir string) ASRConfig {
 	v, ok := get("ASR_LOCAL_FALLBACK")
 	a.LocalFallback = parseBool(v, ok, true)
 
+	// Python 仅 modelscope-studio provider 使用
 	if v, ok := get("ASR_PYTHON"); ok && v != "" {
 		a.Python = v
 	} else if runtime.GOOS == "windows" {
@@ -343,14 +344,30 @@ func loadASR(get Getenv, root, dataDir string) ASRConfig {
 	} else {
 		a.Python = "python3"
 	}
-	a.Script = filepath.Join(root, "lib", "asr.py")
-	a.Model = envOr(get, "ASR_MODEL", "small")
+	// 本地 TinyASR 命令行程序：ASR_BIN → 仓库/安装目录 bin/tinyasr-cli(.exe) → PATH
+	localBin := filepath.Join(root, "bin", "tinyasr-cli")
+	if runtime.GOOS == "windows" {
+		localBin += ".exe"
+	}
+	if v, ok := get("ASR_BIN"); ok && v != "" {
+		a.Bin = v
+	} else if st, err := os.Stat(localBin); err == nil && !st.IsDir() {
+		a.Bin = localBin
+	} else {
+		a.Bin = "tinyasr-cli"
+	}
+	a.Model = envOr(get, "ASR_MODEL", "zh,en-ru-uk")
 
 	if v, ok := get("ASR_LANG"); ok {
 		a.Lang = strings.TrimSpace(v)
 	}
 	a.ModelDir = envOr(get, "ASR_MODEL_DIR", filepath.Join(dataDir, "models"))
-	a.ComputeType = envOr(get, "ASR_COMPUTE_TYPE", "int8")
+	// 显式置空 ASR_MODEL_BASE_URL 可禁用自动下载（离线部署时手动放置模型文件）
+	if v, ok := get("ASR_MODEL_BASE_URL"); ok {
+		a.ModelBaseURL = trimSlash(strings.TrimSpace(v))
+	} else {
+		a.ModelBaseURL = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models"
+	}
 
 	threadsRaw, ok := get("ASR_THREADS")
 	threads := int(jsNumberOr(threadsRaw, ok, 0))

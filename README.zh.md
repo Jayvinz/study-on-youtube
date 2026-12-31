@@ -10,7 +10,7 @@
 
 - 通过 yt-dlp（cookies + JS 运行时）获取视频信息（标题、时长、章节、封面）与最佳音轨
 - 只下载最佳音轨（m4a 优先），**完全不下载视频文件**；ffmpeg 转成 16k 单声道音频
-- 语音识别（ASR）生成带时间戳的分段：默认 SiliconFlow 云端分片识别（失败自动回退本地 faster-whisper 兜底，CPU int8、默认 `small` 模型），保留实验性的 ModelScope 创空间调用器
+- 语音识别（ASR）生成带时间戳的分段：默认 SiliconFlow 云端分片识别（失败自动回退本地 TinyASR 兜底，离线 CPU INT4 语言包，默认 `zh,en-ru-uk`），保留实验性的 ModelScope 创空间调用器
 - LLM 修正识别错误/同音字/标点（可关闭），内容不是主语言时再由 LLM 翻译为主语言（默认中文）
 - 用主语言生成预习文稿（含章节、要点、术语、思考题，纯文字，不配图）
 - 用主语言生成 6 道单选测验题及解析
@@ -88,7 +88,7 @@
 yt-dlp 元数据/章节/封面（cookies 登录态 + JS 运行时解 n-challenge）
   → yt-dlp 只下载最佳音轨 audio-src.m4a（不下载视频）
   → ffmpeg 转成 16kHz mono WAV
-  → ASR（默认 SiliconFlow 云端分片，失败回退本地 faster-whisper / modelscope-studio 实验）得到带时间戳分段
+  → ASR（默认 SiliconFlow 云端分片，失败回退本地 TinyASR / modelscope-studio 实验）得到带时间戳分段
   → LLM 修正（ASR_LLM_FIX=1，批次校验失败/异常时保留识别原文）
   → 非中文内容 LLM 翻译为简体中文（中文内容跳过翻译）
   → 中文预习文稿（纯文字） → 测验
@@ -123,24 +123,24 @@ cookies 从哪里来：安装浏览器扩展（如 **Get cookies.txt LOCALLY**�
 - 学习页「字幕」Tab 右上角有三档切换：**主语言**（当前配置语言的原生名称，如 中文 / English / 日本語）、**原文**、**双语**（默认「双语」）；播放器字幕浮层同步按当前档位显示（双语模式主语言译文在上、原文在下）。
 - 原声语言与主语言不同的视频在翻译阶段会同时保存每段的 `orig`（LLM 修正后的原文）与 `text`（主语言译文）：字幕数据形如 `{ start, end, text, orig }`。原声与主语言相同的视频没有 `orig`，旧任务（此功能之前生成）也没有 `orig`：此时「原文」按钮置灰禁用，双语模式只显示主语言文本，不影响阅读。旧任务在学习页点「重试」重新生成即可带上原文（复用已下载音轨，无需重新下载）。
 
-ASR provider（`ASR_PROVIDER`，默认 `siliconflow`：云端分片识别，失败自动回退本地 `faster-whisper` 兜底）：
+ASR provider（`ASR_PROVIDER`，默认 `siliconflow`：云端分片识别，失败自动回退本地 TinyASR 兜底）：
 
 | Provider | 说明 | 需要的配置 |
 |---|---|---|
-| `siliconflow`（默认，云端分片） | 把 `audio.wav` 按 `ASR_CHUNK_SEC`（默认 120s）分片：先用 ffmpeg `silencedetect` 在分界点附近找静音切点（失败则退回固定时长分片），切成 16k mono 32kbps mp3 后并发上传 `POST {SILICONFLOW_BASE_URL}/audio/transcriptions`，模型默认 `XingChenAGI/Xing-Audio4.0-ASR-Preview`。该模型只有整块粗粒度时间戳（一片通常返回 1 个 segment/整段 text）：管线把每片文本按句切分，在片内按字符占比估算时间戳并加上分片偏移。429/5xx/网络错误指数退避重试（默认 3 次），支持任务取消。实测：120s 分片约 10.5s、600s 约 55.5s（约 11× 实时，按音频秒计费 `usage.type=duration`）；服务端是单队列，4 路并发会排队（总耗时与串行相同）。**失败自动回退**：若云端请求失败（余额不足 402/401、超时、5xx、未配 key 等）且 `ASR_LOCAL_FALLBACK` 开启（默认），自动改用本地 `faster-whisper` 重跑识别，日志打印 `[asr] 云端分片识别失败，自动回退本地 faster-whisper 兜底`；两边都失败时任务报错并同时列出云端与本地失败原因 | `SILICONFLOW_API_KEY`（只写远程 env，chmod 600，勿提交仓库）；可选 `SILICONFLOW_BASE_URL`（默认 `https://api.siliconflow.cn/v1`）、`SILICONFLOW_ASR_MODEL`、`ASR_CHUNK_SEC`、`ASR_CONCURRENCY`、`ASR_MAX_ATTEMPTS`、`ASR_API_TIMEOUT_MS`；本地兜底还需下方 `local` 的 venv 与模型配置 |
-| `local`（本地兜底/离线） | 本机 CPU `faster-whisper` + CTranslate2 int8；支持多语言自动检测；模型缓存到 `ASR_MODEL_DIR`；离线免费，无外部 key。实测 50 秒英文音频 `small` 模型识别约 5 秒，分段与时间戳由模型直接给出 | `ASR_PYTHON` 指向装有 `faster-whisper` 的 Python（venv 或 `python3`）、`ASR_MODEL`（默认 `small`）、可选 `ASR_LANG`、`ASR_THREADS` |
+| `siliconflow`（默认，云端分片） | 把 `audio.wav` 按 `ASR_CHUNK_SEC`（默认 120s）分片：先用 ffmpeg `silencedetect` 在分界点附近找静音切点（失败则退回固定时长分片），切成 16k mono 32kbps mp3 后并发上传 `POST {SILICONFLOW_BASE_URL}/audio/transcriptions`，模型默认 `XingChenAGI/Xing-Audio4.0-ASR-Preview`。该模型只有整块粗粒度时间戳（一片通常返回 1 个 segment/整段 text）：管线把每片文本按句切分，在片内按字符占比估算时间戳并加上分片偏移。429/5xx/网络错误指数退避重试（默认 3 次），支持任务取消。实测：120s 分片约 10.5s、600s 约 55.5s（约 11× 实时，按音频秒计费 `usage.type=duration`）；服务端是单队列，4 路并发会排队（总耗时与串行相同）。**失败自动回退**：若云端请求失败（余额不足 402/401、超时、5xx、未配 key 等）且 `ASR_LOCAL_FALLBACK` 开启（默认），自动改用本地 TinyASR 重跑识别，日志打印 `[asr] 云端分片识别失败，自动回退本地 TinyASR 兜底`；两边都失败时任务报错并同时列出云端与本地失败原因 | `SILICONFLOW_API_KEY`（只写远程 env，chmod 600，勿提交仓库）；可选 `SILICONFLOW_BASE_URL`（默认 `https://api.siliconflow.cn/v1`）、`SILICONFLOW_ASR_MODEL`、`ASR_CHUNK_SEC`、`ASR_CONCURRENCY`、`ASR_MAX_ATTEMPTS`、`ASR_API_TIMEOUT_MS`；本地兜底还需下方 `local` 的 `tinyasr-cli` 与模型配置 |
+| `local`（本地兜底/离线） | 本机 CPU 离线识别，基于 [TinyASR](https://github.com/dkaraush/tinyasr)：仓库自带 Rust 命令行 `tools/tinyasr-cli`（源码内置于 `third_party/tinyasr`，零第三方依赖），读 `audio.wav` 输出与旧方案相同的 JSON 分段。语言包约 30–38MB/个（38 个包覆盖 75 种语言），内置 Silero VAD，`ASR_LANG` 留空时用 `tinylid` 自动识别语种；词级时间戳按句末标点/停顿归并为句级分段。模型首次使用时自动下载解压到 `ASR_MODEL_DIR`（默认包 `zh,en-ru-uk`；可按需加入 `ja`、`ko`、`ar`、`th-lo`、`id-ms`、`fr-de` 等） | `ASR_BIN`（默认 `<安装目录>/bin/tinyasr-cli` 或 PATH 中的 `tinyasr-cli`）、`ASR_MODEL`（默认 `zh,en-ru-uk`，逗号分隔语言包名）、`ASR_MODEL_DIR`、`ASR_MODEL_BASE_URL`、可选 `ASR_LANG`、`ASR_THREADS` |
 | `modelscope-studio`（预留/实验） | 调用 ModelScope 创空间 GLM-ASR-Nano-2512 的 `gradio_api`（上传音频 → ASR 文本 → SRT 生成接口拿时间戳）。需要创空间访问令牌；实现见 `lib/asr_modelscope.py`，API 名称自动发现，可用 `MODELSCOPE_ASR_API` / `MODELSCOPE_SRT_API` 覆盖 | `MODELSCOPE_API_TOKEN=ms-...`，可选 `MODELSCOPE_STUDIO_URL`、`MODELSCOPE_ASR_API`、`MODELSCOPE_SRT_API` |
 
-> 默认走 SiliconFlow 云端分片识别，本地 `faster-whisper` 作为兜底（`ASR_LOCAL_FALLBACK=1`，默认开启；设为 `0` 可关闭兜底，云端失败直接报错）。云端模型与本地 `ASR_MODEL` 分开配置（`SILICONFLOW_ASR_MODEL`），切换 provider 只需改 `ASR_PROVIDER` 并重启。此前云端曾因账户余额不足返回 HTTP 402，现接口与 `Xing-Audio4.0-ASR-Preview` 可用；另测 `XingChenASR-V3.2-Ultra` 更慢且断句/标点更差、无 `language` 字段，不推荐。`modelscope-studio` 调用器按 gradio_api 协议实现，但未在无 token 环境中实测创空间接口细节；若 API 名称/参数与创空间更新不一致，可按报错用环境变量覆盖。
+> 默认走 SiliconFlow 云端分片识别，本地 TinyASR 作为兜底（`ASR_LOCAL_FALLBACK=1`，默认开启；设为 `0` 可关闭兜底，云端失败直接报错）。云端模型与本地 `ASR_MODEL` 分开配置（`SILICONFLOW_ASR_MODEL`），切换 provider 只需改 `ASR_PROVIDER` 并重启。此前云端曾因账户余额不足返回 HTTP 402，现接口与 `Xing-Audio4.0-ASR-Preview` 可用；另测 `XingChenASR-V3.2-Ultra` 更慢且断句/标点更差、无 `language` 字段，不推荐。`modelscope-studio` 调用器按 gradio_api 协议实现，但未在无 token 环境中实测创空间接口细节；若 API 名称/参数与创空间更新不一致，可按报错用环境变量覆盖。
 
 ## 运行
 
-服务端使用 Go 实现（`main.go` + `internal/`）：仅两个直接 Go 依赖（`modernc.org/sqlite` 纯 Go SQLite 驱动、`golang.org/x/crypto/scrypt`），无 CGO、不依赖 Node 运行时；前端 `public/` 为无构建步骤的原生 ES Module，HTTP 接口与 SQLite 表结构兼容旧版数据，本地 ASR 通过 `lib/asr.py` 调用 Python `faster-whisper`。
+服务端使用 Go 实现（`main.go` + `internal/`）：仅两个直接 Go 依赖（`modernc.org/sqlite` 纯 Go SQLite 驱动、`golang.org/x/crypto/scrypt`），无 CGO、不依赖 Node 运行时；前端 `public/` 为无构建步骤的原生 ES Module，HTTP 接口与 SQLite 表结构兼容旧版数据，本地 ASR 通过 Rust 命令行 `tinyasr-cli`（TinyASR，`tools/tinyasr-cli`）子进程完成。
 
 也可以直接从 [Releases](https://github.com/Jayvinz/study-on-youtube/releases) 下载对应平台的预编译二进制（Linux / macOS / Windows，附 `checksums.txt`）。
 
 ```bash
-go build -o ytstudy .              # Windows 生成 ytstudy.exe；发布构建可加 -ldflags "-X main.version=v0.10.0"
+go build -o ytstudy .              # Windows 生成 ytstudy.exe；发布构建可加 -ldflags "-X main.version=v0.11.0"
 ./ytstudy                          # 默认 http://127.0.0.1:8787
 ./ytstudy version                  # 打印版本号
 ./ytstudy reset-auth               # 清除已保存的管理员账号密码（下次启动恢复初始凭据）
@@ -157,7 +157,7 @@ go test ./...                      # 运行测试
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .
 ```
 
-构建需要 Go ≥ 1.25；运行时依赖：`ffmpeg`、`yt-dlp`（并安装 `yt-dlp-ejs`：`pip install yt-dlp-ejs`）、`bun`（或 `deno`）作为 JS 运行时、Python 3 + `faster-whisper`（本地 ASR，装在 venv 中）。
+构建需要 Go ≥ 1.25；运行时依赖：`ffmpeg`、`yt-dlp`（并安装 `yt-dlp-ejs`：`pip install yt-dlp-ejs`）、`bun`（或 `deno`）作为 JS 运行时。本地 ASR 另需 `tinyasr-cli` 可执行文件（Rust ≥ 1.85 构建 `tools/tinyasr-cli`，或从 Releases 下载 Linux 版；只用云端 ASR 时不需要）。
 
 运行前把导出的 `cookies.txt` 放到 `data/cookies.txt`（见「音频源说明」）。
 
@@ -178,7 +178,9 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .
 | `public/` | 前端静态页面（原生 ES Module + CSS，无构建步骤）；`i18n.js` 为 8 种语言界面文案，`theme.js` 负责白天/黑夜/系统外观与首屏语言初始化 |
 | `README.md` / `README.zh.md` | 项目文档：英文（默认）与简体中文 |
 | `README.{ja,ko,ar,ru,th,id}.md` | 日、韩、阿、俄、泰、印尼语项目文档 |
-| `lib/asr.py`、`lib/asr_modelscope.py` | 本地 faster-whisper / ModelScope 创空间 ASR 的 Python 子进程脚本 |
+| `lib/asr_modelscope.py` | ModelScope 创空间 ASR（实验性 provider）的 Python 子进程脚本 |
+| `tools/tinyasr-cli/` | 本地 ASR 命令行（Rust，TinyASR）：WAV 读取、语种识别、识别与句级分段、JSON 输出 |
+| `third_party/tinyasr/` | 内置的 TinyASR crate 源码（Apache-2.0，见 `UPSTREAM.txt`） |
 | `docs/screenshots/` | README 中的功能截图 |
 | `deploy/` | systemd unit 与环境变量示例 |
 | `.github/workflows/` | CI（格式/静态检查/测试/构建）与 Release（多平台二进制）工作流 |
@@ -186,16 +188,15 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .
 本地运行示例（Linux/macOS）：
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install faster-whisper
-# 预下载模型（默认 small）：走 huggingface.co 官方源，有代理就设 HTTPS_PROXY（本机实测 ~17MB/s）
-HTTPS_PROXY=http://127.0.0.1:7890 .venv/bin/python -c "from faster_whisper.utils import download_model; download_model('small', output_dir='data/models/small')"
-# 无法访问 huggingface.co 且无可用代理时，改为直连国内镜像（不要给镜像套代理：实测只有 ~200KB/s，直连约 16MB/s）
-# HF_ENDPOINT=https://hf-mirror.com .venv/bin/python -c "from faster_whisper.utils import download_model; download_model('small', output_dir='data/models/small')"
-ASR_PYTHON="$PWD/.venv/bin/python" ASR_MODEL_DIR="$PWD/data/models" go run .
+# 构建本地 ASR 命令行（Rust ≥ 1.85；零第三方依赖，首次编译约 30–60 秒）
+(cd tools/tinyasr-cli && cargo build --release --locked)
+mkdir -p bin && cp tools/tinyasr-cli/target/release/tinyasr-cli bin/tinyasr-cli
+# 模型（默认 zh,en-ru-uk 语言包 + silero_vad.onnx + tinylid.bin）首次识别时自动下载到 data/models；
+# 下载按 PROXY/HTTPS_PROXY 候选（默认本机 Clash 7890），失败再直连；也可预下载到 ASR_MODEL_DIR（见下方「模型下载与 ASR 依赖安装」）
+ASR_MODEL_DIR="$PWD/data/models" go run .
 ```
 
-Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `python.exe`（或在系统环境变量中配置）。
+Windows 本地运行同理：`cd tools\tinyasr-cli && cargo build --release --locked`，把 `target\release\tinyasr-cli.exe` 复制到 `bin\`（或设置 `ASR_BIN`）。
 
 ## 配置（环境变量）
 
@@ -212,14 +213,15 @@ Windows 本地运行需把 `ASR_PYTHON` 指向装有 `faster-whisper` 的 `pytho
 | `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` | `http://127.0.0.1:7890` | 未设置 `PROXY` 时依次读取（同时识别小写形式），也支持逗号列表 |
 | `FFMPEG` | `ffmpeg` | ffmpeg 可执行文件 |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 未设置时尝试读取 `~/.omp/agent/models.yml` 的 `open-design` provider（兼容旧本地配置，可选） | OpenAI 兼容的 Chat Completions 接口（直连，不走代理）；用于 ASR 修正、字幕翻译、文稿、测验。生产部署请显式设置以上三个变量 |
-| `ASR_PROVIDER` | `siliconflow` | `siliconflow`（默认，云端分片 API）或 `local`（本地 faster-whisper，可作兜底/离线）或 `modelscope-studio`（创空间 gradio_api） |
-| `ASR_LOCAL_FALLBACK` | `1` | `ASR_PROVIDER=siliconflow` 时云端失败是否自动回退本地 faster-whisper；`0` 关闭（云端失败直接报错） |
-| `ASR_PYTHON` | `python3`（Windows 为 `python`） | 运行 `lib/asr.py` / `lib/asr_modelscope.py` 的 Python 解释器 |
-| `ASR_MODEL` | `small` | 仅本地 faster-whisper 使用：`tiny`/`base`/`small`/`medium`/`large-v3` 或本地目录/HF repo id |
-| `ASR_LANG` | 空（自动检测） | 强制识别语言（如 `zh`、`en`）；`auto` 等同留空 |
-| `ASR_MODEL_DIR` | `<DATA_DIR>/models` | ASR 模型缓存/下载目录（systemd 下需可写） |
-| `ASR_COMPUTE_TYPE` | `int8` | CTranslate2 计算类型（CPU 用 `int8`） |
-| `ASR_THREADS` | `0`（自动） | 本地识别线程数；16 核 CPU 上实测 `small`/`int8` 取 `8` 最优（27 分钟音频约 125s） |
+| `ASR_PROVIDER` | `siliconflow` | `siliconflow`（默认，云端分片 API）或 `local`（本地 TinyASR，可作兜底/离线）或 `modelscope-studio`（创空间 gradio_api） |
+| `ASR_LOCAL_FALLBACK` | `1` | `ASR_PROVIDER=siliconflow` 时云端失败是否自动回退本地 TinyASR；`0` 关闭（云端失败直接报错） |
+| `ASR_BIN` | `<安装目录>/bin/tinyasr-cli(.exe)`（存在时），否则 PATH 中的 `tinyasr-cli` | 本地 TinyASR 命令行程序 |
+| `ASR_MODEL` | `zh,en-ru-uk` | 本地 TinyASR 语言包（逗号分隔）：`zh`（简/繁体中文）、`en-ru-uk`（英/俄/乌）、`ja`、`ko`、`ar`、`th-lo`、`id-ms`、`fr-de` 等 38 个包 |
+| `ASR_LANG` | 空（自动检测） | 强制识别语言（如 `zh`、`en`）；`auto` 等同留空（用 `tinylid` 在已配置语言包内识别语种） |
+| `ASR_MODEL_DIR` | `<DATA_DIR>/models` | 本地 ASR 模型缓存/下载目录（systemd 下需可写） |
+| `ASR_MODEL_BASE_URL` | `https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models` | 模型下载基址；显式置空则禁用自动下载（离线部署时手动放入模型文件） |
+| `ASR_THREADS` | `0`（自动） | 本地识别线程数；`0` 取 CPU 核数（最多 8）；4 线程实测约 36–48× 实时（Ryzen 7 5700X，beam=4） |
+| `ASR_PYTHON` | `python3`（Windows 为 `python`） | 仅 `modelscope-studio` provider 使用（运行 `lib/asr_modelscope.py`） |
 | `SILICONFLOW_API_KEY` | 空 | `ASR_PROVIDER=siliconflow`（默认）时必填；只写远程 env（chmod 600），不要提交仓库 |
 | `SILICONFLOW_BASE_URL` | `https://api.siliconflow.cn/v1` | SiliconFlow API 基址 |
 | `SILICONFLOW_ASR_MODEL` | `XingChenAGI/Xing-Audio4.0-ASR-Preview` | 云端 ASR 模型（与本地 `ASR_MODEL` 独立配置） |
@@ -260,20 +262,23 @@ yt-dlp 每次调用（元数据/音轨）都会按候选顺序尝试；遇到 `S
 ### 模型下载与 ASR 依赖安装（Linux）
 
 ```bash
-sudo mkdir -p /opt/ytstudy-asr
-sudo python3 -m venv /opt/ytstudy-asr/venv
-sudo /opt/ytstudy-asr/venv/bin/pip install faster-whisper
-# 预下载默认模型 small（约 480MB；支持多语言）：huggingface.co 走代理（服务器本机 Clash 端口 7890）
-HTTPS_PROXY=http://127.0.0.1:7890 /opt/ytstudy-asr/venv/bin/python -c \
-  "from faster_whisper.utils import download_model; download_model('small', output_dir='/var/lib/ytstudy/models/small')"
+# 1) 构建 tinyasr-cli（Rust ≥ 1.85，零第三方依赖；在任意有 cargo 的机器上构建后复制到服务器亦可）
+(cd tools/tinyasr-cli && cargo build --release --locked)
+sudo mkdir -p /opt/youtube/bin
+sudo cp tools/tinyasr-cli/target/release/tinyasr-cli /opt/youtube/bin/tinyasr-cli
+sudo chmod 755 /opt/youtube/bin/tinyasr-cli
+# 或从 GitHub Release 下载：tinyasr-cli-<version>-linux-amd64 / linux-arm64
+# 2) 模型：首次识别时自动下载并解压到 ASR_MODEL_DIR（默认 /var/lib/ytstudy/models），
+#    也可手动预下载（每个包 ~30–38MB）：
+#    https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/{zh,en-ru-uk,silero_vad.onnx,tinylid.bin}.gz
 sudo chown -R youtube:youtube /var/lib/ytstudy
-# env: ASR_PYTHON=/opt/ytstudy-asr/venv/bin/python  ASR_MODEL=small  ASR_MODEL_DIR=/var/lib/ytstudy/models
+# env: ASR_MODEL=zh,en-ru-uk  ASR_MODEL_DIR=/var/lib/ytstudy/models  （ASR_BIN 可省略，默认 <安装目录>/bin/tinyasr-cli）
 ```
 
-- 首次使用新模型时若本地缓存不存在，会从 Hugging Face 下载到 `ASR_MODEL_DIR`；建议部署时先预下载（运行时服务账号 `youtube` 在 `ProtectHome=true` 下无法访问用户目录缓存，模型必须放在 `DATA_DIR` 等可写目录）。模型目录需符合 `<ASR_MODEL_DIR>/<模型名>/model.bin` 布局。
-- 模型下载链路：默认走 huggingface.co，需设置 `HTTPS_PROXY`（本机实测 ~17MB/s）；若只能用 `hf-mirror.com` 镜像，请**直连**（去掉代理，实测 ~16MB/s），不要「镜像 + 代理」叠加（实测仅 ~200KB/s 且易卡死）。模型只需下载一次，之后完全离线复用。
-- 模型大小/速度参考（16 核 CPU、int8）：`small` 适合日常 3~25 分钟视频；`medium` 更准但约慢 2~3 倍；内存建议预留 2GB 以上。
-- 模型选型与语言：`ASR_LANG` 留空自动检测；识别出的语言若为中文（`zh-*`）则跳过翻译，只做 LLM 修正；其他语言翻译成简体中文。
+- 模型文件布局：`ASR_MODEL_DIR/silero_vad.onnx`（必需）、`<语言包>.tzf`（`ASR_MODEL` 中每个包一个，如 `zh.tzf`、`en-ru-uk.tzf`）、`tinylid.bin`（`ASR_LANG` 留空自动检测时必需）。Go 端首次使用时从 `ASR_MODEL_BASE_URL`（默认 HuggingFace `TelegramMessenger/TinyASR`）下载 `.gz` 并解压：按 `PROXY` 候选（默认本机 Clash 7890）依次尝试，失败再直连；也可设 `ASR_MODEL_BASE_URL=` 禁用自动下载，改为手动放入上述文件。
+- 语言包：38 个包覆盖 75 种语言，常用：`zh`（简/繁体中文）、`en-ru-uk`（英/俄/乌）、`ja`、`ko`、`ar`、`th-lo`、`id-ms`、`fr-de`、`hi-mr-ur`、`vi`、`tr-az`、`pl-cs-sk`、`nl-sv-no-da-is-af` 等。`ASR_MODEL` 里加哪个包就下载哪个包；`ASR_LANG` 留空时 `tinylid` 只在已配置语言包的语言里识别。
+- 模型大小/速度参考（Ryzen 7 5700X、4 线程、beam=4）：单包约 33–38MB（解压 38–50MB），1 小时拼接音频约 100 秒（36× 实时），短片段 47–61× 实时；英文 WER 8.9%（LibriSpeech dev-clean）、中文 CER 14.3%（THCHS-30）。语言包只需下载一次，之后完全离线复用。
+- 模型选型与语言：`ASR_LANG` 留空自动检测（`tinylid`）；识别出的语言为中文（`zh-Hans`/`zh-Hant`）则跳过翻译，只做 LLM 修正；其他语言翻译成主语言。
 
 ## 管理员密码与安全
 
@@ -369,12 +374,12 @@ sudo curl -fsSL https://bun.sh/install | env BUN_INSTALL=/opt/bun bash   # 或 a
 # 在 /etc/ytstudy/youtube.env 里写 YTDLP_JS_RUNTIME=bun:/opt/bun/bin/bun（bun 不在 PATH 时）
 # 注：unit 带 ProtectHome=true，无法读取 ~/.omp 的 LLM 配置；请在 env 里显式写 LLM_BASE_URL/LLM_API_KEY/LLM_MODEL
 
-# 1b. 安装本地 ASR 依赖与模型（放在 /opt/ytstudy-asr，避免被部署 rsync 覆盖）
-sudo python3 -m venv /opt/ytstudy-asr/venv
-sudo /opt/ytstudy-asr/venv/bin/pip install faster-whisper
-# 预下载模型到可写数据目录（HF 直连不通时用 hf-mirror 或经代理；模型放 /var/lib/ytstudy/models）
-HF_ENDPOINT=https://hf-mirror.com /opt/ytstudy-asr/venv/bin/python -c \
-  "from faster_whisper.utils import download_model; download_model('small', output_dir='/var/lib/ytstudy/models/small')"
+# 1b. 安装本地 ASR（TinyASR）：tinyasr-cli 放 /opt/youtube/bin/，语言包首次识别时自动下载到 /var/lib/ytstudy/models
+(cd tools/tinyasr-cli && cargo build --release --locked)
+sudo mkdir -p /opt/youtube/bin
+sudo cp tools/tinyasr-cli/target/release/tinyasr-cli /opt/youtube/bin/tinyasr-cli
+sudo chmod 755 /opt/youtube/bin/tinyasr-cli
+# 也可从 GitHub Release 下载 tinyasr-cli-<version>-linux-amd64 直接放到 /opt/youtube/bin/
 sudo chown -R youtube:youtube /var/lib/ytstudy
 
 # 2. 配置环境变量
@@ -384,14 +389,14 @@ sudoedit /etc/ytstudy/youtube.env   # 填 LLM_*、代理等；局域网访问把
 # cookies：把浏览器导出的 cookies.txt 放到 /var/lib/ytstudy/cookies.txt（chown youtube:youtube，chmod 600）
 #  或写 YTDLP_COOKIES=/var/lib/ytstudy/cookies.txt；cookies.txt 已 gitignore，勿提交仓库
 # 若 bun 不在 PATH，写 YTDLP_JS_RUNTIME=bun:/opt/bun/bin/bun
-# 默认 ASR：SiliconFlow 云端分片识别（需 SILICONFLOW_API_KEY）+ 本地 faster-whisper 兜底（ASR_LOCAL_FALLBACK=1）
+# 默认 ASR：SiliconFlow 云端分片识别（需 SILICONFLOW_API_KEY）+ 本地 TinyASR 兜底（ASR_LOCAL_FALLBACK=1）
 #   ASR_PROVIDER=siliconflow
 #   SILICONFLOW_API_KEY=<你的 SiliconFlow API Key>
 #   SILICONFLOW_ASR_MODEL=XingChenAGI/Xing-Audio4.0-ASR-Preview
 # 本地兜底 / 离线 ASR 所需（云端失败时自动使用；也可直接设 ASR_PROVIDER=local 只用本地）：
-#   ASR_PYTHON=/opt/ytstudy-asr/venv/bin/python
-#   ASR_MODEL=small
-#   ASR_MODEL_DIR=/var/lib/ytstudy/models   # 模型目录需属于 DATA_DIR 下可写路径
+#   ASR_MODEL=zh,en-ru-uk                  # TinyASR 语言包（逗号分隔）
+#   ASR_MODEL_DIR=/var/lib/ytstudy/models  # 模型目录需属于 DATA_DIR 下可写路径
+#   ASR_BIN=/opt/youtube/bin/tinyasr-cli   # 可省略：默认 <安装目录>/bin/tinyasr-cli
 
 # 3. 安装并启动
 # 确认端口未被占用：ss -ltnp | grep :8787
@@ -406,7 +411,7 @@ journalctl -u youtube.service -f
 curl -fsS http://127.0.0.1:8787/healthz
 ```
 
-systemd 注意：`ProtectSystem=strict` + `ProtectHome=true` 下，ASR venv 放在 `/opt`（只读可用），模型目录与媒体目录必须位于 `DATA_DIR`（unit 的 `ReadWritePaths`）；若模型不在 `ASR_MODEL_DIR`，子进程无法写入缓存。`ASR_PYTHON` 需使用绝对路径（如 `/opt/ytstudy-asr/venv/bin/python`），且 `youtube` 用户需能执行该解释器与读取模型文件。
+systemd 注意：`ProtectSystem=strict` + `ProtectHome=true` 下，`tinyasr-cli` 放在 `/opt/youtube/bin`（只读可执行即可），模型目录与媒体目录必须位于 `DATA_DIR`（unit 的 `ReadWritePaths`）；若模型目录不可写，自动下载会失败。`youtube` 用户需能执行 `tinyasr-cli` 与读写 `ASR_MODEL_DIR`（属主 `youtube:youtube`）。
 
 Unit 关键项：`User=youtube`、`WorkingDirectory=/opt/youtube`、`EnvironmentFile=/etc/ytstudy/youtube.env`、`Restart=on-failure`、`RestartSec=5`。另带 `ProtectSystem=strict` 等加固，`DATA_DIR` 对应目录必须出现在 `ReadWritePaths` 中。进程异常退出由 systemd 自动拉起；可再配外部定时探测：
 
@@ -417,18 +422,18 @@ curl -fsS --max-time 5 http://127.0.0.1:8787/healthz >/dev/null || sudo systemct
 
 ## 使用注意
 
-- 不再依赖 YouTube 字幕：任何有音轨的视频都可以生成带时间戳的字幕（默认 SiliconFlow 云端分片识别，失败时自动回退本地 `faster-whisper` 离线兜底，默认 `small`）；ASR 识别质量取决于模型与音质，`ASR_LLM_FIX=1` 会用 LLM 修正错字/标点但保持原语言，不会翻译；识别结果的语言用于判断是否需要由 LLM 翻译为简体中文。
+- 不再依赖 YouTube 字幕：任何有音轨的视频都可以生成带时间戳的字幕（默认 SiliconFlow 云端分片识别，失败时自动回退本地 TinyASR 离线兜底，默认语言包 `zh,en-ru-uk`）；ASR 识别质量取决于模型与音质，`ASR_LLM_FIX=1` 会用 LLM 修正错字/标点但保持原语言，不会翻译；识别结果的语言用于判断是否需要由 LLM 翻译为主语言。
 - 若任务报 YouTube 要求登录验证：说明 cookies 失效或缺失，请联系管理员在「Cookie 管理」页（`/cookies`）拖入新导出的 `cookies.txt` 更新（或直接覆盖 `$DATA_DIR/cookies.txt`），然后在任务页点「重试」即可，无需重启服务。
 - 若任务报 JS 挑战求解失败（`n challenge solving failed` / `No video formats found`）：确认已装 `yt-dlp-ejs`（`pip install yt-dlp-ejs`）且有可用 JS 运行时（`bun` / `deno`，或 node ≥23.5），启动日志的「音频源」一行会显示 cookies 与 JS 运行时状态。
 - 服务端顺序执行任务（一次一个），避免并发触发上游限流；生成期间刷新/重新打开页面会自动接着显示进度。
-- 任务列表/学习页可「停止」生成：运行中的任务会终止 yt-dlp/ffmpeg/Python ASR 子进程与 LLM 请求，状态变为「已取消」，可随时重试；删除运行中任务同样会先终止后台管线。
+- 任务列表/学习页可「停止」生成：运行中的任务会终止 yt-dlp/ffmpeg/tinyasr-cli ASR 子进程与 LLM 请求，状态变为「已取消」，可随时重试；删除运行中任务同样会先终止后台管线。
 - 服务重启时，正在运行的任务会标记为中断，可点「重试」重新生成。
 - 任务会在媒体目录生成 `audio-src.m4a`（或 webm/opus，最佳音轨）、`audio.wav`（16k mono）、`meta.json`。重试会复用已下载的音轨，仅重跑识别阶段。预习文稿不再从原视频抽帧，不会生成 `video.mp4` / `frame-*.jpg`。
-- 本地 ASR 失败时任务会保留已下载音频并显示错误（如 `ASR_PYTHON` 未装 `faster-whisper`、模型目录不可写或模型文件缺失）；修正 env 后点「重试」即可，无需重新下载。
+- 本地 ASR 失败时任务会保留已下载音频并显示错误（如找不到 `tinyasr-cli`、`ASR_MODEL` 里的语言包不存在、模型下载失败或模型目录不可写）；修正 env 后点「重试」即可，无需重新下载。若视频语言不在 `ASR_MODEL` 已配置的语言包内，会报「模型包不含语言 xx」，把对应包名加入 `ASR_MODEL`（如 `ja`、`ko`）后重试。
 
 ## 开发与测试
 
-需要 Go ≥ 1.25；前端语法检查可选 Node.js，Python 脚本检查需要 Python 3。
+需要 Go ≥ 1.25；前端语法检查可选 Node.js，Python 脚本检查需要 Python 3；本地 ASR 命令行需要 Rust ≥ 1.85。
 
 ```bash
 gofmt -l .                                  # 应无输出
@@ -436,10 +441,11 @@ go vet ./...
 go test -count=1 ./...                      # 后端单元/集成测试
 CGO_ENABLED=0 go build -o ytstudy .         # 纯 Go 构建（可交叉编译）
 for f in public/*.js; do node --check "$f"; done
-python3 -m py_compile lib/asr.py lib/asr_modelscope.py
+python3 -m py_compile lib/asr_modelscope.py
+(cd tools/tinyasr-cli && cargo test --locked && cargo build --release --locked)   # 本地 ASR 命令行
 ```
 
-CI（`.github/workflows/ci.yml`）在 push 与 PR 时自动执行 `gofmt`、`go vet`、`go test -race`、Linux 纯 Go 构建与脚本语法检查；推送 `v*` 标签会触发 `.github/workflows/release.yml` 自动构建 Linux / macOS / Windows 二进制并创建 GitHub Release。更详细的开发与贡献约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+CI（`.github/workflows/ci.yml`）在 push 与 PR 时自动执行 `gofmt`、`go vet`、`go test -race`、Linux 纯 Go 构建、Python 脚本检查与 Rust `tinyasr-cli` 测试/构建；推送 `v*` 标签会触发 `.github/workflows/release.yml` 自动构建 Linux / macOS / Windows 二进制、Linux `tinyasr-cli`（amd64/arm64）并创建 GitHub Release。更详细的开发与贡献约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ## 开源与许可
 

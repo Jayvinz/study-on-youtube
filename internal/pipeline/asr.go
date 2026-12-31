@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -21,6 +22,7 @@ import (
 	"time"
 	"unicode"
 
+	"ytstudy/internal/config"
 	"ytstudy/internal/util"
 )
 
@@ -92,24 +94,38 @@ func parseMaybeNumber(v float64) float64 {
 	return v
 }
 
-func (m *Manager) runAsrLocal(ctx context.Context, audioPath string) (*ASRResult, error) {
-	a := m.cfg.ASR
-	if err := os.MkdirAll(a.ModelDir, 0o755); err != nil {
-		return nil, fmt.Errorf("创建 ASR 模型目录失败: %w", err)
+// asrLocalArgs 构造 tinyasr-cli 参数（音频路径 + 模型目录/语言包/语言/线程）。
+func asrLocalArgs(a config.ASRConfig, audioPath string) []string {
+	lang := strings.TrimSpace(a.Lang)
+	if lang == "" {
+		lang = "auto"
 	}
-	args := []string{a.Script, audioPath, "--model", a.Model, "--model-dir", a.ModelDir, "--compute-type", a.ComputeType}
-	if a.Lang != "" && strings.ToLower(a.Lang) != "auto" {
-		args = append(args, "--language", a.Lang)
-	}
+	args := []string{audioPath, "--model-dir", a.ModelDir, "--models", a.Model, "--language", lang}
 	if a.Threads > 0 {
 		args = append(args, "--threads", strconv.Itoa(a.Threads))
 	}
+	return args
+}
+
+// runAsrLocal 用本地 TinyASR（tools/tinyasr-cli）识别音频；模型缺失时自动下载到 ASR_MODEL_DIR。
+func (m *Manager) runAsrLocal(ctx context.Context, audioPath string) (*ASRResult, error) {
+	a := m.cfg.ASR
+	if _, err := exec.LookPath(a.Bin); err != nil {
+		return nil, fmt.Errorf("找不到本地 ASR 程序 %s（ASR_BIN）：请先构建 tools/tinyasr-cli 并放到 bin/ 或设置 ASR_BIN", a.Bin)
+	}
+	if err := m.ensureAsrModels(ctx); err != nil {
+		return nil, err
+	}
 	// 不设固定超时：长视频 CPU 识别耗时不可预估，由取消机制负责终止
-	out, err := runCmd(ctx, a.Python, args, cmdOpts{Timeout: 0})
+	out, err := runCmd(ctx, a.Bin, asrLocalArgs(a, audioPath), cmdOpts{Timeout: 0})
 	if err != nil {
 		return nil, err
 	}
-	return parseAsrOutput(out, a.Lang)
+	fallback := strings.TrimSpace(a.Lang)
+	if strings.EqualFold(fallback, "auto") {
+		fallback = ""
+	}
+	return parseAsrOutput(out, fallback)
 }
 
 // ── SiliconFlow 云端分片 ASR ──
@@ -756,7 +772,7 @@ func (m *Manager) runAsrModelscope(ctx context.Context, audioPath string) (*ASRR
 	return parseAsrOutput(out, a.Lang)
 }
 
-// runAsr 按 provider 调度识别；siliconflow 失败且开启兜底时自动回退本地 faster-whisper。
+// runAsr 按 provider 调度识别；siliconflow 失败且开启兜底时自动回退本地 TinyASR。
 func (m *Manager) runAsr(ctx context.Context, audioPath string, onProgress func(float64)) (*ASRResult, error) {
 	a := m.cfg.ASR
 	switch a.Provider {
@@ -774,7 +790,7 @@ func (m *Manager) runAsr(ctx context.Context, audioPath string, onProgress func(
 			return nil, err
 		}
 		cloudMsg := util.TruncRunes(err.Error(), 300)
-		log.Printf("[asr] 云端分片识别失败，自动回退本地 faster-whisper 兜底：%s", cloudMsg)
+		log.Printf("[asr] 云端分片识别失败，自动回退本地 TinyASR 兜底：%s", cloudMsg)
 		if onProgress != nil {
 			onProgress(0)
 		}

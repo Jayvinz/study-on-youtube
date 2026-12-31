@@ -103,7 +103,7 @@ Mode transkrip di halaman belajar: **bahasa utama / asli / dwibahasa** (default 
 Server diimplementasikan dengan Go (`main.go` + `internal/`): hanya dua dependensi Go langsung (`modernc.org/sqlite` SQLite Go murni, `golang.org/x/crypto/scrypt`), tanpa CGO maupun Node. Frontend `public/` memakai ES Module native tanpa langkah build. Biner siap pakai untuk Linux / macOS / Windows tersedia di [Releases](https://github.com/Jayvinz/study-on-youtube/releases) (dengan `checksums.txt`).
 
 ```bash
-go build -o ytstudy .              # Windows menghasilkan ytstudy.exe; build rilis menambahkan -ldflags "-X main.version=v0.10.0"
+go build -o ytstudy .              # Windows menghasilkan ytstudy.exe; build rilis menambahkan -ldflags "-X main.version=v0.11.0"
 ./ytstudy                          # default http://127.0.0.1:8787
 ./ytstudy version                  # tampilkan versi
 ./ytstudy reset-auth               # hapus kredensial admin tersimpan (kredensial awal kembali saat start berikutnya)

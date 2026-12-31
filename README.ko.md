@@ -103,7 +103,7 @@ ASR 공급자(`ASR_PROVIDER`):
 서버는 Go로 구현되었습니다(`main.go` + `internal/`). 직접 의존성은 2개뿐(`modernc.org/sqlite` 순수 Go SQLite, `golang.org/x/crypto/scrypt`)이며 CGO나 Node 런타임이 필요 없습니다. 프런트엔드 `public/`은 빌드 단계 없는 네이티브 ES Module을 사용합니다. Linux / macOS / Windows 사전 빌드 바이너리는 [Releases](https://github.com/Jayvinz/study-on-youtube/releases)에 있습니다(`checksums.txt` 포함).
 
 ```bash
-go build -o ytstudy .              # Windows는 ytstudy.exe 생성; 릴리스 빌드는 -ldflags "-X main.version=v0.10.0"
+go build -o ytstudy .              # Windows는 ytstudy.exe 생성; 릴리스 빌드는 -ldflags "-X main.version=v0.11.0"
 ./ytstudy                          # 기본 http://127.0.0.1:8787
 ./ytstudy version                  # 버전 출력
 ./ytstudy reset-auth               # 저장된 관리자 자격 증명 삭제(다음 시작 시 초기 자격 증명 복원)

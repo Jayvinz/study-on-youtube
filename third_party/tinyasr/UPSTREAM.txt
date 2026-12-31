@@ -1,0 +1,7 @@
+Upstream: https://github.com/dkaraush/tinyasr
+Commit:   c2e03f26442ab2e4b9e14c3919a85eede2f86d84 (2026-12-29)
+License:  Apache-2.0 (see LICENSE)
+
+Vendored because the upstream git repository also stores ~1.2 GB of model
+files, so a cargo git dependency would clone all of them. Model files are
+downloaded separately at runtime (see ASR_MODEL_BASE_URL / ASR_MODEL_DIR).

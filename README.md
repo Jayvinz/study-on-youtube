@@ -10,7 +10,7 @@ Turn YouTube videos into a personal study workbench with previews, quizzes and n
 
 - Fetches video metadata (title, duration, chapters, thumbnail) and the best audio track via yt-dlp (cookies + JS runtime)
 - Downloads **audio only** (m4a preferred) — never the video file — and converts it to 16 kHz mono WAV with ffmpeg
-- Transcribes speech (ASR) with timestamps: SiliconFlow cloud chunked ASR by default (falls back to local `faster-whisper` automatically on failure; CPU int8, default `small` model); an experimental ModelScope Studio caller is also included
+- Transcribes speech (ASR) with timestamps: SiliconFlow cloud chunked ASR by default (falls back to local TinyASR automatically on failure; offline CPU INT4 language packs, default `zh,en-ru-uk`); an experimental ModelScope Studio caller is also included
 - Corrects ASR errors/homophones/punctuation with an LLM (can be disabled), then translates content into the **primary language** when it differs from the audio language
 - Generates a study guide in the primary language (chapters, key points, terms, questions to think about; text only, no frame extraction)
 - Generates 6 single-choice quiz questions with explanations in the primary language
@@ -88,7 +88,7 @@ Administrators can change the primary language on the Settings page (used for ne
 yt-dlp metadata/chapters/thumbnail (cookies + JS runtime for n-challenge)
   → yt-dlp downloads best audio only: audio-src.m4a (no video)
   → ffmpeg converts to 16 kHz mono WAV
-  → ASR (SiliconFlow cloud chunks by default, fallback to local faster-whisper; modelscope-studio experimental)
+  → ASR (SiliconFlow cloud chunks by default, fallback to local TinyASR; modelscope-studio experimental)
   → LLM correction (ASR_LLM_FIX=1; batches failing validation keep the original ASR text)
   → LLM translation into the PRIMARY_LANGUAGE (skipped when audio language already matches)
   → study guide (text) → quiz
@@ -98,8 +98,8 @@ yt-dlp needs cookies (Netscape `cookies.txt` in `$DATA_DIR/cookies.txt` or `YTDL
 
 ASR providers (`ASR_PROVIDER`):
 
-- `siliconflow` (default): splits audio into `ASR_CHUNK_SEC` (default 120 s) chunks, finds silence cut points near boundaries, uploads 16 kHz mono 32 kbps mp3 concurrently, maps sentence-level timestamps; retries 429/5xx/network errors with backoff. On failure (quota, timeout, 5xx, missing key) automatically falls back to local `faster-whisper` when `ASR_LOCAL_FALLBACK=1`.
-- `local`: offline CPU `faster-whisper` + CTranslate2 int8, multilingual, model cached in `ASR_MODEL_DIR` (default `small`).
+- `siliconflow` (default): splits audio into `ASR_CHUNK_SEC` (default 120 s) chunks, finds silence cut points near boundaries, uploads 16 kHz mono 32 kbps mp3 concurrently, maps sentence-level timestamps; retries 429/5xx/network errors with backoff. On failure (quota, timeout, 5xx, missing key) automatically falls back to local TinyASR when `ASR_LOCAL_FALLBACK=1`.
+- `local`: offline CPU ASR via [TinyASR](https://github.com/dkaraush/tinyasr) — a small Rust helper `tinyasr-cli` (`tools/tinyasr-cli`, source vendored in `third_party/tinyasr`) over ~30–38 MB INT4 language packs (75 languages, 38 packs). Built-in Silero VAD, optional `tinylid` language detection when `ASR_LANG` is empty/`auto`, word timestamps merged into sentence segments. Packs are downloaded and decompressed into `ASR_MODEL_DIR` on first use (default packs `zh,en-ru-uk`; add e.g. `ja`, `ko`, `ar`, `th-lo`, `id-ms`, `fr-de` as needed).
 - `modelscope-studio` (experimental): calls a ModelScope Studio GLM-ASR-Nano-2512 gradio API; requires `MODELSCOPE_API_TOKEN` (`lib/asr_modelscope.py`).
 
 Transcript modes on the study page: **primary language / original / bilingual** (default bilingual). Segments look like `{ start, end, text, orig }`; `orig` is stored only when translation occurred, otherwise the Original button is disabled.
@@ -109,7 +109,7 @@ Transcript modes on the study page: **primary language / original / bilingual** 
 Server implemented in Go (`main.go` + `internal/`): only two direct Go dependencies (`modernc.org/sqlite` pure Go SQLite, `golang.org/x/crypto/scrypt`), no CGO, no Node runtime requirement. Frontend `public/` uses native ES Modules without a build step. Prebuilt binaries for Linux / macOS / Windows are on [Releases](https://github.com/Jayvinz/study-on-youtube/releases) (with `checksums.txt`).
 
 ```bash
-go build -o ytstudy .              # Windows produces ytstudy.exe; release builds add -ldflags "-X main.version=v0.10.0"
+go build -o ytstudy .              # Windows produces ytstudy.exe; release builds add -ldflags "-X main.version=v0.11.0"
 ./ytstudy                          # default http://127.0.0.1:8787
 ./ytstudy version                  # print version
 ./ytstudy reset-auth               # clear saved admin credentials (initial credentials restored on next start)
@@ -118,7 +118,7 @@ go build -o ytstudy .              # Windows produces ytstudy.exe; release build
 go test ./...                      # run tests
 ```
 
-Requirements: Go ≥ 1.25; runtime tools `ffmpeg`, `yt-dlp` (+ `pip install yt-dlp-ejs`), `bun` or `deno`, Python 3 with `faster-whisper` in a venv for local ASR.
+Requirements: Go ≥ 1.25; runtime tools `ffmpeg`, `yt-dlp` (+ `pip install yt-dlp-ejs`), `bun` or `deno`. Local ASR additionally needs the `tinyasr-cli` helper (built from `tools/tinyasr-cli` with Rust ≥ 1.85: `cargo build --release --locked`, or download the Linux binary from Releases) — not needed when using the cloud ASR only.
 
 On first start, log in with default username `admin` / default password `123abc`; the first login forces a one-time setup of a new username and password (the default password stops working immediately). Credentials are stored as scrypt hashes in the SQLite `settings` table.
 
@@ -135,10 +135,16 @@ On first start, log in with default username `admin` / default password `123abc`
 | `YTDLP_JS_RUNTIME` | auto-detect `bun` → `deno` → `node`(≥23.5) | JS runtime for yt-dlp |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | fallback `~/.omp/agent/models.yml` | OpenAI-compatible Chat Completions endpoint for correction, translation, guides and quizzes |
 | `ASR_PROVIDER` | `siliconflow` | `siliconflow` / `local` / `modelscope-studio` |
-| `ASR_LOCAL_FALLBACK` | `1` | Fall back to local faster-whisper when cloud ASR fails |
+| `ASR_LOCAL_FALLBACK` | `1` | Fall back to local TinyASR when cloud ASR fails |
 | `SILICONFLOW_API_KEY` | — | Required for the default cloud ASR; keep it in the server env file only |
 | `SILICONFLOW_ASR_MODEL` | `XingChenAGI/Xing-Audio4.0-ASR-Preview` | Cloud ASR model |
-| `ASR_PYTHON` / `ASR_MODEL` / `ASR_MODEL_DIR` | `python3` / `small` / `$DATA_DIR/models` | Local faster-whisper settings |
+| `ASR_BIN` | `bin/tinyasr-cli(.exe)` if present, else `tinyasr-cli` on PATH | Local TinyASR helper executable |
+| `ASR_MODEL` | `zh,en-ru-uk` | TinyASR language packs (comma-separated; `zh`, `en-ru-uk`, `ja`, `ko`, `ar`, `th-lo`, `id-ms`, `fr-de`, …) |
+| `ASR_MODEL_DIR` | `$DATA_DIR/models` | Model cache/download directory (writable under systemd) |
+| `ASR_MODEL_BASE_URL` | `https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models` | Model download base URL; set empty to disable auto-download and place files manually |
+| `ASR_LANG` | empty (auto-detect) | Force the recognition language (`zh`, `en`, …); `auto` or empty uses `tinylid` |
+| `ASR_THREADS` | `0` (auto) | Recognition threads; `0` uses CPU cores capped at 8 |
+| `ASR_PYTHON` | `python3` (`python` on Windows) | Python interpreter for `lib/asr_modelscope.py` only (experimental provider) |
 | `ASR_LLM_FIX` / `ASR_LLM_BATCH` / `LLM_CONCURRENCY` | `1` / `20` / `2` | LLM correction and concurrency |
 | `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` | empty | Optional initial admin password before setup; used only while the database has no credentials |
 | `COOKIE_SECURE` / `TRUST_PROXY` / `ALLOW_INSECURE_NO_AUTH` | `0` | HTTPS cookie flag / trust reverse-proxy headers / disable login (local debugging only) |
@@ -157,7 +163,7 @@ The full variable list (including chunking, timeouts and ModelScope options) is 
 ## Linux systemd deployment (summary)
 
 1. `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .` (or download the release binary).
-2. Install to `/opt/youtube` (data in `/var/lib/ytstudy`), install `ffmpeg`, `yt-dlp` + `yt-dlp-ejs`, `bun` (or `deno`), and Python `faster-whisper` in `/opt/ytstudy-asr/venv`.
+2. Install to `/opt/youtube` (data in `/var/lib/ytstudy`), install `ffmpeg`, `yt-dlp` + `yt-dlp-ejs`, `bun` (or `deno`). For local ASR, put the `tinyasr-cli` binary at `/opt/youtube/bin/tinyasr-cli` (download `tinyasr-cli-*-linux-amd64` from Releases, or build with `cd tools/tinyasr-cli && cargo build --release --locked`); TinyASR language packs download automatically into `/var/lib/ytstudy/models` on first use.
 3. Copy `deploy/youtube.env.example` to `/etc/ytstudy/youtube.env` (chmod 600), fill `LLM_*`, `SILICONFLOW_API_KEY`, proxy, optional `PRIMARY_LANGUAGE`.
 4. Put the exported `cookies.txt` in `/var/lib/ytstudy/cookies.txt` (chmod 600, owned by `youtube`).
 5. Install `deploy/youtube.service` as `/etc/systemd/system/youtube.service`, `systemctl daemon-reload && systemctl enable --now youtube.service`.
@@ -173,10 +179,11 @@ go vet ./...
 go test -count=1 ./...                      # backend unit/integration tests
 CGO_ENABLED=0 go build -o ytstudy .         # pure Go build (cross-compilable)
 for f in public/*.js; do node --check "$f"; done
-python3 -m py_compile lib/asr.py lib/asr_modelscope.py
+python3 -m py_compile lib/asr_modelscope.py
+(cd tools/tinyasr-cli && cargo test --locked)   # local ASR helper (Rust ≥ 1.85)
 ```
 
-CI (`.github/workflows/ci.yml`) runs gofmt, go vet, `go test -race`, pure-Go build and script syntax checks on push/PR; pushing `v*` tags triggers `.github/workflows/release.yml` to build Linux / macOS / Windows binaries and create a GitHub Release. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines.
+CI (`.github/workflows/ci.yml`) runs gofmt, go vet, `go test -race`, pure-Go build, Python and Rust (`tools/tinyasr-cli`) checks on push/PR; pushing `v*` tags triggers `.github/workflows/release.yml` to build Linux / macOS / Windows binaries plus Linux `tinyasr-cli` helpers and create a GitHub Release. See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines.
 
 ## License
 

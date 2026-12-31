@@ -2,6 +2,12 @@
 
 本文件记录项目的显著变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [v0.11.0] - 2026-12-31
+
+### 变更
+
+- **本地 ASR 由 faster-whisper 切换为 TinyASR**：新增 Rust 命令行 `tools/tinyasr-cli`（TinyASR 源码内置于 `third_party/tinyasr`，Apache-2.0，零第三方依赖；Linux / macOS / Windows 均可 `cargo build --release --locked` 构建），Go 端 `ASR_PROVIDER=local` 与 SiliconFlow 失败兜底均改为调用它；移除 `lib/asr.py` 与 `ASR_PYTHON` 对本地 provider 的依赖（`ASR_PYTHON` 仅保留给实验性 `modelscope-studio`）。TinyASR 语言包（每包约 30–38MB，覆盖 75 种语言）首次使用时自动下载并解压到 `ASR_MODEL_DIR`（按 `PROXY` 候选依次尝试，失败再直连）；新增 `ASR_BIN`、`ASR_MODEL_BASE_URL`，`ASR_MODEL` 改为逗号分隔的 TinyASR 语言包名（默认 `zh,en-ru-uk`），移除 `ASR_COMPUTE_TYPE`。本地实测（Ryzen 7 5700X、4 线程、beam=4）：英文 WER 8.9%（LibriSpeech dev-clean）、中文 CER 14.3%（THCHS-30）、1 小时拼接音频约 100 秒（36× 实时）、模型加载 0.15–0.19s。CI 增加 Rust 测试/构建；Release 增加 Linux amd64/arm64 的 `tinyasr-cli` 二进制。
+
 ## [v0.10.0] - 2026-12-26
 
 ### 新增
@@ -51,5 +57,6 @@
 - SiliconFlow `Retry-After` 等待时间设置上限（30 秒），避免超长等待。
 - 修正过时界面/文档文案（预习文稿不再配图/抽帧）。
 
+[v0.11.0]: https://github.com/Jayvinz/study-on-youtube/releases/tag/v0.11.0
 [v0.10.0]: https://github.com/Jayvinz/study-on-youtube/releases/tag/v0.10.0
 [v0.9.0]: https://github.com/Jayvinz/study-on-youtube/releases/tag/v0.9.0

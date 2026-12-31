@@ -1,7 +1,10 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -47,8 +50,11 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.ASR.Provider != "siliconflow" || !cfg.ASR.LocalFallback || !cfg.ASR.LLMFix || cfg.ASR.LLMConcurrency != 2 {
 		t.Fatalf("默认 ASR 配置不对: %+v", cfg.ASR)
 	}
-	if cfg.ASR.Model != "small" || cfg.ASR.ComputeType != "int8" || cfg.ASR.FixBatch != 20 {
+	if cfg.ASR.Model != "zh,en-ru-uk" || cfg.ASR.Bin != "tinyasr-cli" || cfg.ASR.FixBatch != 20 {
 		t.Fatalf("默认 ASR 模型配置不对: %+v", cfg.ASR)
+	}
+	if cfg.ASR.ModelBaseURL != "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models" {
+		t.Fatalf("默认 ASR 模型下载地址不对: %q", cfg.ASR.ModelBaseURL)
 	}
 	sf := cfg.ASR.SiliconFlow
 	if sf.BaseURL != "https://api.siliconflow.cn/v1" || sf.Model != "XingChenAGI/Xing-Audio4.0-ASR-Preview" || sf.ChunkSec != 120 || sf.Concurrency != 2 || sf.MaxAttempts != 3 {
@@ -82,6 +88,10 @@ func TestLoadOverrides(t *testing.T) {
 		"ASR_MAX_ATTEMPTS":     "0",
 		"ASR_API_TIMEOUT_MS":   "1",
 		"ASR_THREADS":          "8",
+		"ASR_BIN":              "/opt/bin/tinyasr-cli",
+		"ASR_MODEL":            "zh,ja",
+		"ASR_MODEL_BASE_URL":   "https://example.test/models///",
+		"ASR_PYTHON":           "/opt/py/bin/python",
 		"SILICONFLOW_BASE_URL": "https://example.test/v1///",
 		"ADMIN_PASSWORD":       "pw",
 		"TRUST_PROXY":          "1",
@@ -116,6 +126,37 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.ASR.Threads != 8 || !cfg.Auth.Enabled || !cfg.TrustProxy || !cfg.CookieSecure {
 		t.Fatalf("其他配置不对: %+v", cfg)
+	}
+	if cfg.ASR.Bin != "/opt/bin/tinyasr-cli" || cfg.ASR.Model != "zh,ja" || cfg.ASR.Python != "/opt/py/bin/python" {
+		t.Fatalf("ASR 覆盖配置不对: %+v", cfg.ASR)
+	}
+	if cfg.ASR.ModelBaseURL != "https://example.test/models" {
+		t.Fatalf("ASR_MODEL_BASE_URL 应去掉尾部斜杠: %q", cfg.ASR.ModelBaseURL)
+	}
+}
+
+func TestLoadASRLocalBinAndEmptyBaseURL(t *testing.T) {
+	root := t.TempDir()
+	binDir := filepath.Join(root, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	binName := "tinyasr-cli"
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(binDir, binName), []byte("stub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(envFrom(map[string]string{"ASR_MODEL_BASE_URL": ""}), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ASR.Bin != filepath.Join(binDir, binName) {
+		t.Fatalf("应优先使用 root/bin/%s: %q", binName, cfg.ASR.Bin)
+	}
+	if cfg.ASR.ModelBaseURL != "" {
+		t.Fatalf("ASR_MODEL_BASE_URL 显式置空应禁用自动下载: %q", cfg.ASR.ModelBaseURL)
 	}
 }
 
