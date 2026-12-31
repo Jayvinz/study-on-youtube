@@ -10,7 +10,7 @@ YouTube の動画を「予習・クイズ・メモ」ができる個人用学習
 
 - yt-dlp（cookies + JS ランタイム）で動画情報（タイトル、長さ、チャプター、サムネイル）と最適な音声トラックを取得
 - **音声のみ**（m4a 優先）をダウンロード（動画ファイルは取得しない）し、ffmpeg で 16kHz モノラル WAV に変換
-- 音声認識（ASR）でタイムスタンプ付きセグメントを生成：既定は SiliconFlow クラウド分割認識（失敗時はローカルの `faster-whisper` に自動フォールバック、CPU int8、既定モデル `small`）。実験的な ModelScope Studio 呼び出しも同梱
+- 音声認識（ASR）でタイムスタンプ付きセグメントを生成：既定はローカル TinyASR（失敗時はクラウド SiliconFlow の Qwen3-ASR に自動フォールバック）。実験的な ModelScope Studio 呼び出しも同梱
 - LLM で認識誤り・同音異義語・句読点を校正（無効化可能）。音声言語が**主言語**と異なる場合は LLM で主言語へ翻訳
 - 主言語で「予習ノート」（チャプター、要点、用語、考えるべき問い。テキストのみでフレーム抽出なし）を生成
 - 主言語で 6 問の単一選択クイズと解説を生成
@@ -82,7 +82,7 @@ YouTube リンクを貼って「学習を開始」を押すと、サーバーが
 yt-dlp メタデータ/チャプター/サムネイル（cookies + JS ランタイムで n-challenge 対応）
   → yt-dlp は最適な音声のみ取得 audio-src.m4a（動画は取得しない）
   → ffmpeg で 16kHz モノラル WAV に変換
-  → ASR（既定は SiliconFlow クラウド分割、失敗時はローカル faster-whisper、modelscope-studio は実験的）
+  → ASR（既定はローカル TinyASR 優先、失敗時はクラウド SiliconFlow Qwen3-ASR にフォールバック、modelscope-studio は実験的）
   → LLM 校正（ASR_LLM_FIX=1、検証失敗バッチは ASR 原文を保持）
   → 主言語へ LLM 翻訳（音声言語と主言語が同じ場合はスキップ）
   → 予習ノート（テキスト）→ クイズ
@@ -90,7 +90,11 @@ yt-dlp メタデータ/チャプター/サムネイル（cookies + JS ランタ�
 
 yt-dlp では cookies（Netscape 形式の `cookies.txt` を `$DATA_DIR/cookies.txt` または `YTDLP_COOKIES` に配置）、JS ランタイム（`bun`/`deno`/node ≥23.5、または `YTDLP_JS_RUNTIME`）、`yt-dlp-ejs` が必要です。cookies は Web UI の `/cookies` からドラッグ＆ドロップで更新でき、検証後に権限 600 でアトミック書き込みされ、再起動不要で反映されます（cookie の値は表示されません）。
 
-ASR プロバイダー（`ASR_PROVIDER`）：`siliconflow`（既定、クラウド分割）、`local`（オフライン CPU `faster-whisper` + CTranslate2 int8）、`modelscope-studio`（実験的、`MODELSCOPE_API_TOKEN` が必要）。
+ASR プロバイダー（`ASR_PROVIDER`、既定は `local`）：
+
+- `local`（既定）: [TinyASR](https://github.com/dkaraush/tinyasr) によるオフライン CPU 認識。Rust ヘルパー `tinyasr-cli`（`tools/tinyasr-cli`、ソースは `third_party/tinyasr` に同梱）と言語パック（約 30–38 MB、75 言語）を使用。失敗時はクラウド SiliconFlow（`ASR_CLOUD_FALLBACK=1`、既定で有効、既定モデル `Qwen/Qwen3-ASR-1.7B`）へ自動フォールバック。
+- `siliconflow`: `ASR_CHUNK_SEC`（既定 120 秒）ごとに分割してクラウド認識。既定モデル `Qwen/Qwen3-ASR-1.7B`（多言語対応、`XingChenAGI/Xing-Audio4.0-ASR-Preview` は英語専用）。失敗時は `ASR_LOCAL_FALLBACK=1` でローカル TinyASR へフォールバック。
+- `modelscope-studio`（実験的）: ModelScope Studio GLM-ASR-Nano-2512 の gradio API を呼び出す。`MODELSCOPE_API_TOKEN` が必要（`lib/asr_modelscope.py`）。
 
 学習ページの字幕モードは**主言語 / 原文 / 対訳**（既定は対訳）。セグメント形式は `{ start, end, text, orig }` で、`orig` は翻訳が行われた場合のみ保存されます（原文がない場合は「原文」ボタンが無効になります）。
 
@@ -99,7 +103,7 @@ ASR プロバイダー（`ASR_PROVIDER`）：`siliconflow`（既定、クラウ�
 サーバーは Go 実装（`main.go` + `internal/`）です。直接の Go 依存は 2 つだけ（`modernc.org/sqlite` の純 Go SQLite ドライバー、`golang.org/x/crypto/scrypt`）で、CGO も Node ランタイムも不要です。フロントエンド `public/` はビルド不要のネイティブ ES Module です。Linux / macOS / Windows のビルド済みバイナリは [Releases](https://github.com/Jayvinz/study-on-youtube/releases) にあります（`checksums.txt` 付き）。
 
 ```bash
-go build -o ytstudy .              # Windows では ytstudy.exe。リリースビルドは -ldflags "-X main.version=v0.11.0"
+go build -o ytstudy .              # Windows では ytstudy.exe。リリースビルドは -ldflags "-X main.version=v0.12.0"
 ./ytstudy                          # 既定 http://127.0.0.1:8787
 ./ytstudy version                  # バージョン表示
 ./ytstudy reset-auth               # 保存済み管理者認証情報を削除（次回起動で初期認証情報に戻る）
@@ -108,7 +112,7 @@ go build -o ytstudy .              # Windows では ytstudy.exe。リリース�
 go test ./...                      # テスト実行
 ```
 
-必要な環境：Go ≥ 1.25。実行時ツール：`ffmpeg`、`yt-dlp`（＋ `pip install yt-dlp-ejs`）、`bun` または `deno`、ローカル ASR 用に venv の Python 3 + `faster-whisper`。
+必要な環境：Go ≥ 1.25。実行時ツール：`ffmpeg`、`yt-dlp`（＋ `pip install yt-dlp-ejs`）、`bun` または `deno`。ローカル ASR には `tinyasr-cli`（Rust ≥ 1.85 で `tools/tinyasr-cli` を `cargo build --release --locked`、または Releases の Linux 版を取得）が必要です。
 
 初回起動後は既定ユーザー名 `admin` / 既定パスワード `123abc` でログインします。初回ログイン時には新しいユーザー名とパスワードの一度きりの設定が必須で、完了すると既定パスワードは即座に無効になります（認証情報は scrypt ハッシュとして SQLite の `settings` テーブルに保存）。
 
@@ -124,11 +128,12 @@ go test ./...                      # テスト実行
 | `YTDLP_COOKIES` | `$DATA_DIR/cookies.txt` | Netscape 形式 cookies ファイル（存在する場合のみ渡す） |
 | `YTDLP_JS_RUNTIME` | 自動検出 `bun` → `deno` → `node`(≥23.5) | yt-dlp の JS ランタイム |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | `~/.omp/agent/models.yml` にフォールバック | OpenAI 互換 Chat Completions（校正・翻訳・ノート・クイズ） |
-| `ASR_PROVIDER` | `siliconflow` | `siliconflow` / `local` / `modelscope-studio` |
-| `ASR_LOCAL_FALLBACK` | `1` | クラウド ASR 失敗時にローカル faster-whisper へフォールバック |
-| `SILICONFLOW_API_KEY` | — | 既定のクラウド ASR に必須。サーバーの env ファイルのみに記載 |
-| `SILICONFLOW_ASR_MODEL` | `XingChenAGI/Xing-Audio4.0-ASR-Preview` | クラウド ASR モデル |
-| `ASR_PYTHON` / `ASR_MODEL` / `ASR_MODEL_DIR` | `python3` / `small` / `$DATA_DIR/models` | ローカル faster-whisper 設定 |
+| `ASR_PROVIDER` | `local` | `local` / `siliconflow` / `modelscope-studio` |
+| `ASR_CLOUD_FALLBACK` | `1` | `ASR_PROVIDER=local` でローカル失敗時にクラウド SiliconFlow（Qwen3-ASR）へフォールバック |
+| `ASR_LOCAL_FALLBACK` | `1` | `ASR_PROVIDER=siliconflow` でクラウド ASR 失敗時にローカル TinyASR へフォールバック |
+| `SILICONFLOW_API_KEY` | — | クラウド ASR（ローカル失敗時のフォールバック / `ASR_PROVIDER=siliconflow`）に必要。サーバーの env ファイルのみに記載 |
+| `SILICONFLOW_ASR_MODEL` | `Qwen/Qwen3-ASR-1.7B` | クラウド ASR モデル（`XingChenAGI/Xing-Audio4.0-ASR-Preview` は英語専用） |
+| `ASR_BIN` / `ASR_MODEL` / `ASR_MODEL_DIR` | `bin/tinyasr-cli`（存在時）/ `zh,en-ru-uk` / `$DATA_DIR/models` | ローカル TinyASR 設定 |
 | `ASR_LLM_FIX` / `ASR_LLM_BATCH` / `LLM_CONCURRENCY` | `1` / `20` / `2` | LLM 校正と並列度 |
 | `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` | 空 | 設定前の任意の初期管理者パスワード（DB に認証情報がない場合のみ有効） |
 | `COOKIE_SECURE` / `TRUST_PROXY` / `ALLOW_INSECURE_NO_AUTH` | `0` | HTTPS Cookie / リバースプロキシ信頼 / ログイン無効化（ローカル検証用のみ） |
@@ -147,7 +152,7 @@ go test ./...                      # テスト実行
 ## Linux systemd デプロイ（概要）
 
 1. `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .`（または Release バイナリを利用）。
-2. `/opt/youtube` に配置（データは `/var/lib/ytstudy`）。`ffmpeg`、`yt-dlp` + `yt-dlp-ejs`、`bun`（または `deno`）、`/opt/ytstudy-asr/venv` に Python `faster-whisper` をインストール。
+2. `/opt/youtube` に配置（データは `/var/lib/ytstudy`）。`ffmpeg`、`yt-dlp` + `yt-dlp-ejs`、`bun`（または `deno`）をインストールし、ローカル ASR 用の `tinyasr-cli` を `/opt/youtube/bin/tinyasr-cli` に配置（Releases の Linux 版を使用可）。
 3. `deploy/youtube.env.example` を `/etc/ytstudy/youtube.env` にコピー（chmod 600）し、`LLM_*`、`SILICONFLOW_API_KEY`、プロキシ、必要なら `PRIMARY_LANGUAGE` を記入。
 4. エクスポートした `cookies.txt` を `/var/lib/ytstudy/cookies.txt` に配置（chmod 600、所有者 `youtube`）。
 5. `deploy/youtube.service` を `/etc/systemd/system/youtube.service` に配置し、`systemctl daemon-reload && systemctl enable --now youtube.service`。

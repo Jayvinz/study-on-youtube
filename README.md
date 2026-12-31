@@ -88,7 +88,7 @@ Administrators can change the primary language on the Settings page (used for ne
 yt-dlp metadata/chapters/thumbnail (cookies + JS runtime for n-challenge)
   → yt-dlp downloads best audio only: audio-src.m4a (no video)
   → ffmpeg converts to 16 kHz mono WAV
-  → ASR (SiliconFlow cloud chunks by default, fallback to local TinyASR; modelscope-studio experimental)
+  → ASR (local TinyASR first, fallback to SiliconFlow cloud Qwen3-ASR; modelscope-studio experimental)
   → LLM correction (ASR_LLM_FIX=1; batches failing validation keep the original ASR text)
   → LLM translation into the PRIMARY_LANGUAGE (skipped when audio language already matches)
   → study guide (text) → quiz
@@ -96,10 +96,10 @@ yt-dlp metadata/chapters/thumbnail (cookies + JS runtime for n-challenge)
 
 yt-dlp needs cookies (Netscape `cookies.txt` in `$DATA_DIR/cookies.txt` or `YTDLP_COOKIES`), a JS runtime (`bun`/`deno`/node ≥23.5, or `YTDLP_JS_RUNTIME`) and `yt-dlp-ejs` to pass YouTube's bot check and n-challenge. Cookies can also be updated in the web UI at `/cookies` (drag & drop export, validated, written atomically with mode 600, takes effect without restart; cookie values are never shown).
 
-ASR providers (`ASR_PROVIDER`):
+ASR providers (`ASR_PROVIDER`; the priority can be switched at runtime in the Settings page at `/settings`, stored in SQLite and applied to new tasks):
 
-- `siliconflow` (default): splits audio into `ASR_CHUNK_SEC` (default 120 s) chunks, finds silence cut points near boundaries, uploads 16 kHz mono 32 kbps mp3 concurrently, maps sentence-level timestamps; retries 429/5xx/network errors with backoff. On failure (quota, timeout, 5xx, missing key) automatically falls back to local TinyASR when `ASR_LOCAL_FALLBACK=1`.
-- `local`: offline CPU ASR via [TinyASR](https://github.com/dkaraush/tinyasr) — a small Rust helper `tinyasr-cli` (`tools/tinyasr-cli`, source vendored in `third_party/tinyasr`) over ~30–38 MB INT4 language packs (75 languages, 38 packs). Built-in Silero VAD, optional `tinylid` language detection when `ASR_LANG` is empty/`auto`, word timestamps merged into sentence segments. Packs are downloaded and decompressed into `ASR_MODEL_DIR` on first use (default packs `zh,en-ru-uk`; add e.g. `ja`, `ko`, `ar`, `th-lo`, `id-ms`, `fr-de` as needed).
+- `siliconflow`: splits audio into `ASR_CHUNK_SEC` (default 120 s) chunks, finds silence cut points near boundaries, uploads 16 kHz mono 32 kbps mp3 concurrently, maps sentence-level timestamps; retries 429/5xx/network errors with backoff. On failure (quota, timeout, 5xx, missing key) automatically falls back to local TinyASR when `ASR_LOCAL_FALLBACK=1`. Default cloud model is `Qwen/Qwen3-ASR-1.7B` (multilingual; `XingChenAGI/Xing-Audio4.0-ASR-Preview` is English-only).
+- `local` (default): offline CPU ASR via [TinyASR](https://github.com/dkaraush/tinyasr) — a small Rust helper `tinyasr-cli` (`tools/tinyasr-cli`, source vendored in `third_party/tinyasr`) over ~30–38 MB INT4 language packs (75 languages, 38 packs). Built-in Silero VAD, optional `tinylid` language detection when `ASR_LANG` is empty/`auto`, word timestamps merged into sentence segments. Packs are downloaded and decompressed into `ASR_MODEL_DIR` on first use (default packs `zh,en-ru-uk`; add e.g. `ja`, `ko`, `ar`, `th-lo`, `id-ms`, `fr-de` as needed). On failure (missing helper/models etc.) automatically falls back to cloud SiliconFlow (`ASR_CLOUD_FALLBACK=1`, default on) with `Qwen/Qwen3-ASR-1.7B`.
 - `modelscope-studio` (experimental): calls a ModelScope Studio GLM-ASR-Nano-2512 gradio API; requires `MODELSCOPE_API_TOKEN` (`lib/asr_modelscope.py`).
 
 Transcript modes on the study page: **primary language / original / bilingual** (default bilingual). Segments look like `{ start, end, text, orig }`; `orig` is stored only when translation occurred, otherwise the Original button is disabled.
@@ -109,7 +109,7 @@ Transcript modes on the study page: **primary language / original / bilingual** 
 Server implemented in Go (`main.go` + `internal/`): only two direct Go dependencies (`modernc.org/sqlite` pure Go SQLite, `golang.org/x/crypto/scrypt`), no CGO, no Node runtime requirement. Frontend `public/` uses native ES Modules without a build step. Prebuilt binaries for Linux / macOS / Windows are on [Releases](https://github.com/Jayvinz/study-on-youtube/releases) (with `checksums.txt`).
 
 ```bash
-go build -o ytstudy .              # Windows produces ytstudy.exe; release builds add -ldflags "-X main.version=v0.11.0"
+go build -o ytstudy .              # Windows produces ytstudy.exe; release builds add -ldflags "-X main.version=v0.12.0"
 ./ytstudy                          # default http://127.0.0.1:8787
 ./ytstudy version                  # print version
 ./ytstudy reset-auth               # clear saved admin credentials (initial credentials restored on next start)
@@ -134,10 +134,11 @@ On first start, log in with default username `admin` / default password `123abc`
 | `YTDLP_COOKIES` | `$DATA_DIR/cookies.txt` | Netscape cookies file (passed only when it exists) |
 | `YTDLP_JS_RUNTIME` | auto-detect `bun` → `deno` → `node`(≥23.5) | JS runtime for yt-dlp |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | fallback `~/.omp/agent/models.yml` | OpenAI-compatible Chat Completions endpoint for correction, translation, guides and quizzes |
-| `ASR_PROVIDER` | `siliconflow` | `siliconflow` / `local` / `modelscope-studio` |
-| `ASR_LOCAL_FALLBACK` | `1` | Fall back to local TinyASR when cloud ASR fails |
-| `SILICONFLOW_API_KEY` | — | Required for the default cloud ASR; keep it in the server env file only |
-| `SILICONFLOW_ASR_MODEL` | `XingChenAGI/Xing-Audio4.0-ASR-Preview` | Cloud ASR model |
+| `ASR_PROVIDER` | `local` | `local` / `siliconflow` / `modelscope-studio` |
+| `ASR_CLOUD_FALLBACK` | `1` | Fall back to cloud SiliconFlow (Qwen3-ASR) when local ASR fails (`ASR_PROVIDER=local`) |
+| `ASR_LOCAL_FALLBACK` | `1` | Fall back to local TinyASR when cloud ASR fails (`ASR_PROVIDER=siliconflow`) |
+| `SILICONFLOW_API_KEY` | — | Required for cloud ASR (fallback when local fails, or `ASR_PROVIDER=siliconflow`); keep it in the server env file only |
+| `SILICONFLOW_ASR_MODEL` | `Qwen/Qwen3-ASR-1.7B` | Cloud ASR model (`XingChenAGI/Xing-Audio4.0-ASR-Preview` is English-only) |
 | `ASR_BIN` | `bin/tinyasr-cli(.exe)` if present, else `tinyasr-cli` on PATH | Local TinyASR helper executable |
 | `ASR_MODEL` | `zh,en-ru-uk` | TinyASR language packs (comma-separated; `zh`, `en-ru-uk`, `ja`, `ko`, `ar`, `th-lo`, `id-ms`, `fr-de`, …) |
 | `ASR_MODEL_DIR` | `$DATA_DIR/models` | Model cache/download directory (writable under systemd) |

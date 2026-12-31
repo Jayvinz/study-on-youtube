@@ -10,7 +10,7 @@
 
 - получает метаданные видео (название, длительность, главы, превью) и лучшую аудиодорожку через yt-dlp (cookies + JS-среда);
 - скачивает **только аудио** (предпочтительно m4a, без видеофайла) и конвертирует его в моно WAV 16 кГц через ffmpeg;
-- распознаёт речь (ASR) с временными метками: по умолчанию облачный посегментный ASR SiliconFlow (при ошибке автоматически откатывается на локальный `faster-whisper`, CPU int8, модель по умолчанию `small`); также включён экспериментальный клиент ModelScope Studio;
+- распознаёт речь (ASR) с временными метками: по умолчанию локальный TinyASR (при ошибке автоматически откатывается на облачный SiliconFlow Qwen3-ASR); также включён экспериментальный клиент ModelScope Studio;
 - исправляет ошибки ASR, омофоны и пунктуацию с помощью LLM (можно отключить), затем переводит текст на **основной язык**, если язык аудио отличается;
 - создаёт «конспект для подготовки» на основном языке (главы, ключевые тезисы, термины, вопросы для размышления; только текст, без извлечения кадров);
 - генерирует 6 вопросов теста с одним вариантом ответа и пояснениями на основном языке.
@@ -82,7 +82,7 @@
 yt-dlp метаданные/главы/превью (cookies + JS-среда для n-challenge)
   → yt-dlp скачивает только аудио: audio-src.m4a (без видео)
   → ffmpeg конвертирует в моно WAV 16 кГц
-  → ASR (по умолчанию облачный посегментный SiliconFlow, откат на локальный faster-whisper; modelscope-studio экспериментально)
+  → ASR (по умолчанию локальный TinyASR, при ошибке откат на облачный SiliconFlow Qwen3-ASR; modelscope-studio экспериментально)
   → исправление LLM (ASR_LLM_FIX=1; пакеты, не прошедшие проверку, сохраняют исходный текст ASR)
   → перевод LLM на PRIMARY_LANGUAGE (пропускается, если язык аудио уже совпадает)
   → конспект (текст) → тест
@@ -92,8 +92,8 @@ yt-dlp метаданные/главы/превью (cookies + JS-среда д�
 
 Провайдеры ASR (`ASR_PROVIDER`):
 
-- `siliconflow` (по умолчанию): режет аудио на фрагменты по `ASR_CHUNK_SEC` (по умолчанию 120 с), находит точки разреза по тишине у границ, параллельно загружает моно mp3 16 кГц 32 кбит/с, сопоставляет временные метки по предложениям; повторяет при 429/5xx/сетевых ошибках с паузой. При сбое (квота, таймаут, 5xx, отсутствие ключа) автоматически откатывается на локальный `faster-whisper` при `ASR_LOCAL_FALLBACK=1`.
-- `local`: офлайн CPU `faster-whisper` + CTranslate2 int8, многоязычный, модель кэшируется в `ASR_MODEL_DIR` (по умолчанию `small`).
+- `local` (по умолчанию): офлайн CPU-распознавание на [TinyASR](https://github.com/dkaraush/tinyasr) — Rust-помощник `tinyasr-cli` (`tools/tinyasr-cli`, исходники в `third_party/tinyasr`) и языковые пакеты (~30–38 МБ, 75 языков). При сбое автоматически откатывается на облачный SiliconFlow (`ASR_CLOUD_FALLBACK=1`, включено по умолчанию, модель `Qwen/Qwen3-ASR-1.7B`).
+- `siliconflow`: режет аудио на фрагменты по `ASR_CHUNK_SEC` (по умолчанию 120 с) и распознаёт в облаке. Модель по умолчанию `Qwen/Qwen3-ASR-1.7B` (многоязычная; `XingChenAGI/Xing-Audio4.0-ASR-Preview` — только английский). При сбое откат на локальный TinyASR при `ASR_LOCAL_FALLBACK=1`.
 - `modelscope-studio` (экспериментально): вызывает gradio API ModelScope Studio GLM-ASR-Nano-2512; требуется `MODELSCOPE_API_TOKEN` (`lib/asr_modelscope.py`).
 
 Режимы субтитров на странице обучения: **основной язык / оригинал / двуязычный** (по умолчанию двуязычный). Сегменты имеют вид `{ start, end, text, orig }`; `orig` сохраняется только при наличии перевода, иначе кнопка «Оригинал» отключена.
@@ -103,7 +103,7 @@ yt-dlp метаданные/главы/превью (cookies + JS-среда д�
 Сервер реализован на Go (`main.go` + `internal/`): всего две прямые зависимости (`modernc.org/sqlite` — чистый Go SQLite, `golang.org/x/crypto/scrypt`), без CGO и без Node. Фронтенд `public/` использует нативные ES-модули без сборки. Готовые сборки для Linux / macOS / Windows — в [Releases](https://github.com/Jayvinz/study-on-youtube/releases) (с `checksums.txt`).
 
 ```bash
-go build -o ytstudy .              # в Windows создаёт ytstudy.exe; релизные сборки добавляют -ldflags "-X main.version=v0.11.0"
+go build -o ytstudy .              # в Windows создаёт ytstudy.exe; релизные сборки добавляют -ldflags "-X main.version=v0.12.0"
 ./ytstudy                          # по умолчанию http://127.0.0.1:8787
 ./ytstudy version                  # показать версию
 ./ytstudy reset-auth               # очистить сохранённые учётные данные администратора (при следующем запуске вернутся начальные)
@@ -112,7 +112,7 @@ go build -o ytstudy .              # в Windows создаёт ytstudy.exe; ре
 go test ./...                      # запустить тесты
 ```
 
-Требования: Go ≥ 1.25; утилиты `ffmpeg`, `yt-dlp` (+ `pip install yt-dlp-ejs`), `bun` или `deno`, Python 3 с `faster-whisper` в venv для локального ASR.
+Требования: Go ≥ 1.25; утилиты `ffmpeg`, `yt-dlp` (+ `pip install yt-dlp-ejs`), `bun` или `deno`. Для локального ASR нужен `tinyasr-cli` (сборка `tools/tinyasr-cli` через `cargo build --release --locked` с Rust ≥ 1.85 или Linux-бинарник из Releases).
 
 После первого запуска войдите с именем пользователя `admin` и паролем `123abc`; первый вход требует однократной настройки нового имени и пароля (после этого пароль по умолчанию сразу перестаёт действовать). Учётные данные хранятся как scrypt-хеши в таблице `settings` SQLite.
 
@@ -128,11 +128,12 @@ go test ./...                      # запустить тесты
 | `YTDLP_COOKIES` | `$DATA_DIR/cookies.txt` | Файл cookies Netscape (передаётся только если существует) |
 | `YTDLP_JS_RUNTIME` | автоопределение `bun` → `deno` → `node`(≥23.5) | JS-среда для yt-dlp |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | резерв `~/.omp/agent/models.yml` | OpenAI-совместимый Chat Completions для исправления, перевода, конспектов и тестов |
-| `ASR_PROVIDER` | `siliconflow` | `siliconflow` / `local` / `modelscope-studio` |
-| `ASR_LOCAL_FALLBACK` | `1` | Откат на локальный faster-whisper при сбое облачного ASR |
-| `SILICONFLOW_API_KEY` | — | Нужен для облачного ASR по умолчанию; храните только в env-файле сервера |
-| `SILICONFLOW_ASR_MODEL` | `XingChenAGI/Xing-Audio4.0-ASR-Preview` | Модель облачного ASR |
-| `ASR_PYTHON` / `ASR_MODEL` / `ASR_MODEL_DIR` | `python3` / `small` / `$DATA_DIR/models` | Настройки локального faster-whisper |
+| `ASR_PROVIDER` | `local` | `local` / `siliconflow` / `modelscope-studio` |
+| `ASR_CLOUD_FALLBACK` | `1` | Откат на облачный SiliconFlow (Qwen3-ASR) при сбое локального ASR (`ASR_PROVIDER=local`) |
+| `ASR_LOCAL_FALLBACK` | `1` | Откат на локальный TinyASR при сбое облачного ASR (`ASR_PROVIDER=siliconflow`) |
+| `SILICONFLOW_API_KEY` | — | Нужен для облачного ASR (откат при сбое локального или `ASR_PROVIDER=siliconflow`); храните только в env-файле сервера |
+| `SILICONFLOW_ASR_MODEL` | `Qwen/Qwen3-ASR-1.7B` | Модель облачного ASR (`XingChenAGI/Xing-Audio4.0-ASR-Preview` — только английский) |
+| `ASR_BIN` / `ASR_MODEL` / `ASR_MODEL_DIR` | `bin/tinyasr-cli` (если есть) / `zh,en-ru-uk` / `$DATA_DIR/models` | Настройки локального TinyASR |
 | `ASR_LLM_FIX` / `ASR_LLM_BATCH` / `LLM_CONCURRENCY` | `1` / `20` / `2` | Исправление LLM и параллельность |
 | `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` | пусто | Необязательный начальный пароль администратора до настройки; действует только пока в БД нет учётных данных |
 | `COOKIE_SECURE` / `TRUST_PROXY` / `ALLOW_INSECURE_NO_AUTH` | `0` | Флаг HTTPS для cookie / доверять заголовкам прокси / отключить вход (только локальная отладка) |
@@ -151,7 +152,7 @@ go test ./...                      # запустить тесты
 ## Развёртывание systemd в Linux (кратко)
 
 1. `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .` (или скачайте релизный бинарник).
-2. Установите в `/opt/youtube` (данные в `/var/lib/ytstudy`), поставьте `ffmpeg`, `yt-dlp` + `yt-dlp-ejs`, `bun` (или `deno`) и Python `faster-whisper` в `/opt/ytstudy-asr/venv`.
+2. Установите в `/opt/youtube` (данные в `/var/lib/ytstudy`), поставьте `ffmpeg`, `yt-dlp` + `yt-dlp-ejs`, `bun` (или `deno`) и положите `tinyasr-cli` в `/opt/youtube/bin/tinyasr-cli` (можно взять Linux-бинарник из Releases).
 3. Скопируйте `deploy/youtube.env.example` в `/etc/ytstudy/youtube.env` (chmod 600), заполните `LLM_*`, `SILICONFLOW_API_KEY`, прокси, при необходимости `PRIMARY_LANGUAGE`.
 4. Положите экспортированный `cookies.txt` в `/var/lib/ytstudy/cookies.txt` (chmod 600, владелец `youtube`).
 5. Установите `deploy/youtube.service` как `/etc/systemd/system/youtube.service`, выполните `systemctl daemon-reload && systemctl enable --now youtube.service`.

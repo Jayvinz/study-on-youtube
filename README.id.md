@@ -10,7 +10,7 @@ Ubah video YouTube menjadi ruang belajar pribadi dengan pratinjau, kuis, dan cat
 
 - Mengambil metadata video (judul, durasi, bab, thumbnail) dan trek audio terbaik melalui yt-dlp (cookie + runtime JS)
 - Mengunduh **audio saja** (utamakan m4a, tanpa file video) lalu mengonversinya ke WAV mono 16 kHz dengan ffmpeg
-- Mentranskripsi ucapan (ASR) dengan stempel waktu: default ASR terpecah di cloud via SiliconFlow (jika gagal otomatis jatuh ke `faster-whisper` lokal, CPU int8, model default `small`); juga tersedia pemanggil ModelScope Studio eksperimental
+- Mentranskripsi ucapan (ASR) dengan stempel waktu: default TinyASR lokal (jika gagal otomatis jatuh ke SiliconFlow cloud Qwen3-ASR); juga tersedia pemanggil ModelScope Studio eksperimental
 - Memperbaiki kesalahan ASR/homofon/tanda baca dengan LLM (bisa dimatikan), lalu menerjemahkan ke **bahasa utama** bila berbeda dari bahasa audio
 - Menghasilkan "panduan belajar" dalam bahasa utama (bab, poin kunci, istilah, pertanyaan; teks saja, tanpa ekstraksi frame)
 - Menghasilkan 6 soal kuis pilihan tunggal beserta penjelasan dalam bahasa utama
@@ -82,7 +82,7 @@ Admin dapat mengubah bahasa utama di halaman Pengaturan (untuk terjemahan tugas 
 yt-dlp metadata/bab/thumbnail (cookie + runtime JS untuk n-challenge)
   → yt-dlp mengunduh audio saja: audio-src.m4a (tanpa video)
   → ffmpeg mengonversi ke WAV mono 16 kHz
-  → ASR (default SiliconFlow terpecah di cloud, jatuh ke faster-whisper lokal; modelscope-studio eksperimental)
+  → ASR (default TinyASR lokal lebih dulu, jatuh ke SiliconFlow cloud Qwen3-ASR jika gagal; modelscope-studio eksperimental)
   → koreksi LLM (ASR_LLM_FIX=1; batch yang gagal validasi mempertahankan teks ASR asli)
   → terjemahan LLM ke PRIMARY_LANGUAGE (dilewati bila bahasa audio sudah sama)
   → panduan belajar (teks) → kuis
@@ -92,8 +92,8 @@ yt-dlp memerlukan cookie (file Netscape `cookies.txt` di `$DATA_DIR/cookies.txt`
 
 Penyedia ASR (`ASR_PROVIDER`):
 
-- `siliconflow` (default): memecah audio per `ASR_CHUNK_SEC` (default 120 detik), mencari titik potong hening dekat batas, mengunggah mp3 mono 16 kHz 32 kbps secara paralel, memetakan stempel waktu per kalimat; mencoba ulang pada 429/5xx/galat jaringan dengan jeda. Bila gagal (kuota, batas waktu, 5xx, kunci hilang) otomatis jatuh ke `faster-whisper` lokal saat `ASR_LOCAL_FALLBACK=1`.
-- `local`: `faster-whisper` CPU offline + CTranslate2 int8, multibahasa, model di-cache di `ASR_MODEL_DIR` (default `small`).
+- `local` (default): ASR CPU offline via [TinyASR](https://github.com/dkaraush/tinyasr) — helper Rust `tinyasr-cli` (`tools/tinyasr-cli`, sumber disertakan di `third_party/tinyasr`) dengan paket bahasa (~30–38 MB, 75 bahasa). Jika gagal otomatis jatuh ke SiliconFlow cloud (`ASR_CLOUD_FALLBACK=1`, default aktif, model `Qwen/Qwen3-ASR-1.7B`).
+- `siliconflow`: memecah audio per `ASR_CHUNK_SEC` (default 120 detik) lalu mengenali di cloud. Model default `Qwen/Qwen3-ASR-1.7B` (multibahasa; `XingChenAGI/Xing-Audio4.0-ASR-Preview` hanya bahasa Inggris). Jika gagal jatuh ke TinyASR lokal saat `ASR_LOCAL_FALLBACK=1`.
 - `modelscope-studio` (eksperimental): memanggil API gradio ModelScope Studio GLM-ASR-Nano-2512; memerlukan `MODELSCOPE_API_TOKEN` (`lib/asr_modelscope.py`).
 
 Mode transkrip di halaman belajar: **bahasa utama / asli / dwibahasa** (default dwibahasa). Segmen berbentuk `{ start, end, text, orig }`; `orig` hanya disimpan bila ada terjemahan, jika tidak tombol "Asli" dinonaktifkan.
@@ -103,7 +103,7 @@ Mode transkrip di halaman belajar: **bahasa utama / asli / dwibahasa** (default 
 Server diimplementasikan dengan Go (`main.go` + `internal/`): hanya dua dependensi Go langsung (`modernc.org/sqlite` SQLite Go murni, `golang.org/x/crypto/scrypt`), tanpa CGO maupun Node. Frontend `public/` memakai ES Module native tanpa langkah build. Biner siap pakai untuk Linux / macOS / Windows tersedia di [Releases](https://github.com/Jayvinz/study-on-youtube/releases) (dengan `checksums.txt`).
 
 ```bash
-go build -o ytstudy .              # Windows menghasilkan ytstudy.exe; build rilis menambahkan -ldflags "-X main.version=v0.11.0"
+go build -o ytstudy .              # Windows menghasilkan ytstudy.exe; build rilis menambahkan -ldflags "-X main.version=v0.12.0"
 ./ytstudy                          # default http://127.0.0.1:8787
 ./ytstudy version                  # tampilkan versi
 ./ytstudy reset-auth               # hapus kredensial admin tersimpan (kredensial awal kembali saat start berikutnya)
@@ -112,7 +112,7 @@ go build -o ytstudy .              # Windows menghasilkan ytstudy.exe; build ril
 go test ./...                      # jalankan tes
 ```
 
-Kebutuhan: Go ≥ 1.25; alat runtime `ffmpeg`, `yt-dlp` (+ `pip install yt-dlp-ejs`), `bun` atau `deno`, Python 3 dengan `faster-whisper` di venv untuk ASR lokal.
+Kebutuhan: Go ≥ 1.25; alat runtime `ffmpeg`, `yt-dlp` (+ `pip install yt-dlp-ejs`), `bun` atau `deno`. Untuk ASR lokal perlu `tinyasr-cli` (build `tools/tinyasr-cli` dengan `cargo build --release --locked` dan Rust ≥ 1.85, atau unduh biner Linux dari Releases).
 
 Saat pertama kali start, masuk dengan nama pengguna default `admin` / kata sandi default `123abc`; login pertama mewajibkan pengaturan sekali jalan untuk nama pengguna dan kata sandi baru (kata sandi default langsung tidak berlaku). Kredensial disimpan sebagai hash scrypt di tabel `settings` SQLite.
 
@@ -128,11 +128,12 @@ Saat pertama kali start, masuk dengan nama pengguna default `admin` / kata sandi
 | `YTDLP_COOKIES` | `$DATA_DIR/cookies.txt` | File cookie Netscape (hanya diteruskan bila ada) |
 | `YTDLP_JS_RUNTIME` | deteksi otomatis `bun` → `deno` → `node`(≥23.5) | Runtime JS untuk yt-dlp |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | cadangan `~/.omp/agent/models.yml` | Endpoint Chat Completions kompatibel OpenAI untuk koreksi, terjemahan, panduan, dan kuis |
-| `ASR_PROVIDER` | `siliconflow` | `siliconflow` / `local` / `modelscope-studio` |
-| `ASR_LOCAL_FALLBACK` | `1` | Jatuh ke faster-whisper lokal bila ASR cloud gagal |
-| `SILICONFLOW_API_KEY` | — | Diperlukan untuk ASR cloud default; simpan hanya di file env server |
-| `SILICONFLOW_ASR_MODEL` | `XingChenAGI/Xing-Audio4.0-ASR-Preview` | Model ASR cloud |
-| `ASR_PYTHON` / `ASR_MODEL` / `ASR_MODEL_DIR` | `python3` / `small` / `$DATA_DIR/models` | Pengaturan faster-whisper lokal |
+| `ASR_PROVIDER` | `local` | `local` / `siliconflow` / `modelscope-studio` |
+| `ASR_CLOUD_FALLBACK` | `1` | Jatuh ke SiliconFlow cloud (Qwen3-ASR) bila ASR lokal gagal (`ASR_PROVIDER=local`) |
+| `ASR_LOCAL_FALLBACK` | `1` | Jatuh ke TinyASR lokal bila ASR cloud gagal (`ASR_PROVIDER=siliconflow`) |
+| `SILICONFLOW_API_KEY` | — | Diperlukan untuk ASR cloud (fallback saat lokal gagal, atau `ASR_PROVIDER=siliconflow`); simpan hanya di file env server |
+| `SILICONFLOW_ASR_MODEL` | `Qwen/Qwen3-ASR-1.7B` | Model ASR cloud (`XingChenAGI/Xing-Audio4.0-ASR-Preview` hanya bahasa Inggris) |
+| `ASR_BIN` / `ASR_MODEL` / `ASR_MODEL_DIR` | `bin/tinyasr-cli` (jika ada) / `zh,en-ru-uk` / `$DATA_DIR/models` | Pengaturan TinyASR lokal |
 | `ASR_LLM_FIX` / `ASR_LLM_BATCH` / `LLM_CONCURRENCY` | `1` / `20` / `2` | Koreksi LLM dan konkurensi |
 | `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` | kosong | Kata sandi admin awal opsional sebelum penyiapan; hanya berlaku selama DB belum punya kredensial |
 | `COOKIE_SECURE` / `TRUST_PROXY` / `ALLOW_INSECURE_NO_AUTH` | `0` | Flag cookie HTTPS / percaya header proksi balik / matikan login (hanya debug lokal) |
@@ -151,7 +152,7 @@ Daftar lengkap variabel (termasuk pemecahan, batas waktu, dan opsi ModelScope) a
 ## Deployment systemd Linux (ringkas)
 
 1. `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .` (atau unduh biner rilis).
-2. Pasang ke `/opt/youtube` (data di `/var/lib/ytstudy`), pasang `ffmpeg`, `yt-dlp` + `yt-dlp-ejs`, `bun` (atau `deno`), dan Python `faster-whisper` di `/opt/ytstudy-asr/venv`.
+2. Pasang ke `/opt/youtube` (data di `/var/lib/ytstudy`), pasang `ffmpeg`, `yt-dlp` + `yt-dlp-ejs`, `bun` (atau `deno`), lalu letakkan `tinyasr-cli` di `/opt/youtube/bin/tinyasr-cli` (bisa pakai biner Linux dari Releases).
 3. Salin `deploy/youtube.env.example` ke `/etc/ytstudy/youtube.env` (chmod 600), isi `LLM_*`, `SILICONFLOW_API_KEY`, proksi, dan `PRIMARY_LANGUAGE` opsional.
 4. Letakkan `cookies.txt` hasil ekspor di `/var/lib/ytstudy/cookies.txt` (chmod 600, pemilik `youtube`).
 5. Pasang `deploy/youtube.service` sebagai `/etc/systemd/system/youtube.service`, lalu `systemctl daemon-reload && systemctl enable --now youtube.service`.

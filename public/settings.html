@@ -38,6 +38,18 @@
     </section>
 
     <section class="cookie-card">
+      <h2 data-i18n="settings.asrHeading">语音识别方案</h2>
+      <label class="field-label" for="asr-provider" data-i18n="settings.asrLabel">识别优先方案</label>
+      <div class="settings-row">
+        <select id="asr-provider" class="settings-select"></select>
+        <button id="save-asr" class="primary" type="button" data-i18n="settings.save">保存</button>
+      </div>
+      <p class="settings-help" data-i18n="settings.asrHelp">本地 TinyASR 优先（失败自动回退云端 SiliconFlow）或云端优先（失败回退本地）；对新任务生效。</p>
+      <div id="asr-msg" class="ok-text" role="status"></div>
+      <p id="asr-current" class="settings-current"></p>
+    </section>
+
+    <section class="cookie-card">
       <h2 data-i18n="settings.uiHeading">界面语言与外观</h2>
       <p class="settings-help" data-i18n="settings.uiHelp">界面语言与白天/黑夜/系统模式可在任意页面右上角切换，仅对当前浏览器生效。</p>
     </section>

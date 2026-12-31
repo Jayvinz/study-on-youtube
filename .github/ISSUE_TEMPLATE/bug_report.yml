@@ -13,7 +13,7 @@ body:
     attributes:
       label: 版本
       description: "`./ytstudy version` 或 release 标签"
-      placeholder: "v0.11.0"
+      placeholder: "v0.12.0"
     validations:
       required: true
   - type: dropdown

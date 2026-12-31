@@ -88,7 +88,7 @@
 yt-dlp 元数据/章节/封面（cookies 登录态 + JS 运行时解 n-challenge）
   → yt-dlp 只下载最佳音轨 audio-src.m4a（不下载视频）
   → ffmpeg 转成 16kHz mono WAV
-  → ASR（默认 SiliconFlow 云端分片，失败回退本地 TinyASR / modelscope-studio 实验）得到带时间戳分段
+  → ASR（默认本地 TinyASR 优先，失败回退 SiliconFlow 云端 Qwen3-ASR / modelscope-studio 实验）得到带时间戳分段
   → LLM 修正（ASR_LLM_FIX=1，批次校验失败/异常时保留识别原文）
   → 非中文内容 LLM 翻译为简体中文（中文内容跳过翻译）
   → 中文预习文稿（纯文字） → 测验
@@ -123,15 +123,15 @@ cookies 从哪里来：安装浏览器扩展（如 **Get cookies.txt LOCALLY**�
 - 学习页「字幕」Tab 右上角有三档切换：**主语言**（当前配置语言的原生名称，如 中文 / English / 日本語）、**原文**、**双语**（默认「双语」）；播放器字幕浮层同步按当前档位显示（双语模式主语言译文在上、原文在下）。
 - 原声语言与主语言不同的视频在翻译阶段会同时保存每段的 `orig`（LLM 修正后的原文）与 `text`（主语言译文）：字幕数据形如 `{ start, end, text, orig }`。原声与主语言相同的视频没有 `orig`，旧任务（此功能之前生成）也没有 `orig`：此时「原文」按钮置灰禁用，双语模式只显示主语言文本，不影响阅读。旧任务在学习页点「重试」重新生成即可带上原文（复用已下载音轨，无需重新下载）。
 
-ASR provider（`ASR_PROVIDER`，默认 `siliconflow`：云端分片识别，失败自动回退本地 TinyASR 兜底）：
+ASR provider（`ASR_PROVIDER`，默认 `local`：本地 TinyASR 优先，失败自动回退云端 SiliconFlow 兜底；优先方案可在设置页 `/settings` 随时切换，保存到 SQLite 并对新任务生效）：
 
 | Provider | 说明 | 需要的配置 |
 |---|---|---|
-| `siliconflow`（默认，云端分片） | 把 `audio.wav` 按 `ASR_CHUNK_SEC`（默认 120s）分片：先用 ffmpeg `silencedetect` 在分界点附近找静音切点（失败则退回固定时长分片），切成 16k mono 32kbps mp3 后并发上传 `POST {SILICONFLOW_BASE_URL}/audio/transcriptions`，模型默认 `XingChenAGI/Xing-Audio4.0-ASR-Preview`。该模型只有整块粗粒度时间戳（一片通常返回 1 个 segment/整段 text）：管线把每片文本按句切分，在片内按字符占比估算时间戳并加上分片偏移。429/5xx/网络错误指数退避重试（默认 3 次），支持任务取消。实测：120s 分片约 10.5s、600s 约 55.5s（约 11× 实时，按音频秒计费 `usage.type=duration`）；服务端是单队列，4 路并发会排队（总耗时与串行相同）。**失败自动回退**：若云端请求失败（余额不足 402/401、超时、5xx、未配 key 等）且 `ASR_LOCAL_FALLBACK` 开启（默认），自动改用本地 TinyASR 重跑识别，日志打印 `[asr] 云端分片识别失败，自动回退本地 TinyASR 兜底`；两边都失败时任务报错并同时列出云端与本地失败原因 | `SILICONFLOW_API_KEY`（只写远程 env，chmod 600，勿提交仓库）；可选 `SILICONFLOW_BASE_URL`（默认 `https://api.siliconflow.cn/v1`）、`SILICONFLOW_ASR_MODEL`、`ASR_CHUNK_SEC`、`ASR_CONCURRENCY`、`ASR_MAX_ATTEMPTS`、`ASR_API_TIMEOUT_MS`；本地兜底还需下方 `local` 的 `tinyasr-cli` 与模型配置 |
-| `local`（本地兜底/离线） | 本机 CPU 离线识别，基于 [TinyASR](https://github.com/dkaraush/tinyasr)：仓库自带 Rust 命令行 `tools/tinyasr-cli`（源码内置于 `third_party/tinyasr`，零第三方依赖），读 `audio.wav` 输出与旧方案相同的 JSON 分段。语言包约 30–38MB/个（38 个包覆盖 75 种语言），内置 Silero VAD，`ASR_LANG` 留空时用 `tinylid` 自动识别语种；词级时间戳按句末标点/停顿归并为句级分段。模型首次使用时自动下载解压到 `ASR_MODEL_DIR`（默认包 `zh,en-ru-uk`；可按需加入 `ja`、`ko`、`ar`、`th-lo`、`id-ms`、`fr-de` 等） | `ASR_BIN`（默认 `<安装目录>/bin/tinyasr-cli` 或 PATH 中的 `tinyasr-cli`）、`ASR_MODEL`（默认 `zh,en-ru-uk`，逗号分隔语言包名）、`ASR_MODEL_DIR`、`ASR_MODEL_BASE_URL`、可选 `ASR_LANG`、`ASR_THREADS` |
+| `siliconflow`（云端分片 / 兜底） | 把 `audio.wav` 按 `ASR_CHUNK_SEC`（默认 120s）分片：先用 ffmpeg `silencedetect` 在分界点附近找静音切点（失败则退回固定时长分片），切成 16k mono 32kbps mp3 后并发上传 `POST {SILICONFLOW_BASE_URL}/audio/transcriptions`，模型默认 `Qwen/Qwen3-ASR-1.7B`（支持中英等多语言；`XingChenAGI/Xing-Audio4.0-ASR-Preview` 仅支持英文）。该模型只有整块粗粒度时间戳（一片通常返回 1 个 segment/整段 text）：管线把每片文本按句切分，在片内按字符占比估算时间戳并加上分片偏移。429/5xx/网络错误指数退避重试（默认 3 次），支持任务取消。实测（Qwen3-ASR-1.7B）：120s 分片约 2.4s、600s 约 8.3s（约 44–61× 实时，按音频秒计费 `usage.type=duration`）；服务端是单队列，4 路并发会排队（总耗时与串行相同）。**失败自动回退**：若云端请求失败（余额不足 402/401、超时、5xx、未配 key 等）且 `ASR_LOCAL_FALLBACK` 开启（默认），自动改用本地 TinyASR 重跑识别，日志打印 `[asr] 云端分片识别失败，自动回退本地 TinyASR 兜底`；两边都失败时任务报错并同时列出云端与本地失败原因 | `SILICONFLOW_API_KEY`（只写远程 env，chmod 600，勿提交仓库）；可选 `SILICONFLOW_BASE_URL`（默认 `https://api.siliconflow.cn/v1`）、`SILICONFLOW_ASR_MODEL`、`ASR_CHUNK_SEC`、`ASR_CONCURRENCY`、`ASR_MAX_ATTEMPTS`、`ASR_API_TIMEOUT_MS`；本地兜底还需下方 `local` 的 `tinyasr-cli` 与模型配置 |
+| `local`（默认，本地优先） | 本机 CPU 离线识别，基于 [TinyASR](https://github.com/dkaraush/tinyasr)：仓库自带 Rust 命令行 `tools/tinyasr-cli`（源码内置于 `third_party/tinyasr`，零第三方依赖），读 `audio.wav` 输出与旧方案相同的 JSON 分段。语言包约 30–38MB/个（38 个包覆盖 75 种语言），内置 Silero VAD，`ASR_LANG` 留空时用 `tinylid` 自动识别语种；词级时间戳按句末标点/停顿归并为句级分段。本地识别失败（缺少程序/模型等）时自动回退云端 SiliconFlow 兜底（`ASR_CLOUD_FALLBACK=1`，默认开启）。模型首次使用时自动下载解压到 `ASR_MODEL_DIR`（默认包 `zh,en-ru-uk`；可按需加入 `ja`、`ko`、`ar`、`th-lo`、`id-ms`、`fr-de` 等） | `ASR_BIN`（默认 `<安装目录>/bin/tinyasr-cli` 或 PATH 中的 `tinyasr-cli`）、`ASR_MODEL`（默认 `zh,en-ru-uk`，逗号分隔语言包名）、`ASR_MODEL_DIR`、`ASR_MODEL_BASE_URL`、可选 `ASR_LANG`、`ASR_THREADS` |
 | `modelscope-studio`（预留/实验） | 调用 ModelScope 创空间 GLM-ASR-Nano-2512 的 `gradio_api`（上传音频 → ASR 文本 → SRT 生成接口拿时间戳）。需要创空间访问令牌；实现见 `lib/asr_modelscope.py`，API 名称自动发现，可用 `MODELSCOPE_ASR_API` / `MODELSCOPE_SRT_API` 覆盖 | `MODELSCOPE_API_TOKEN=ms-...`，可选 `MODELSCOPE_STUDIO_URL`、`MODELSCOPE_ASR_API`、`MODELSCOPE_SRT_API` |
 
-> 默认走 SiliconFlow 云端分片识别，本地 TinyASR 作为兜底（`ASR_LOCAL_FALLBACK=1`，默认开启；设为 `0` 可关闭兜底，云端失败直接报错）。云端模型与本地 `ASR_MODEL` 分开配置（`SILICONFLOW_ASR_MODEL`），切换 provider 只需改 `ASR_PROVIDER` 并重启。此前云端曾因账户余额不足返回 HTTP 402，现接口与 `Xing-Audio4.0-ASR-Preview` 可用；另测 `XingChenASR-V3.2-Ultra` 更慢且断句/标点更差、无 `language` 字段，不推荐。`modelscope-studio` 调用器按 gradio_api 协议实现，但未在无 token 环境中实测创空间接口细节；若 API 名称/参数与创空间更新不一致，可按报错用环境变量覆盖。
+> 默认本地 TinyASR 优先，失败时自动回退 SiliconFlow 云端兜底（`ASR_CLOUD_FALLBACK=1`，默认开启；设为 `0` 可关闭云端兜底，本地失败直接报错）。云端默认模型为 `Qwen/Qwen3-ASR-1.7B`（支持中英等多语言；实测 120s 约 2.4s、600s 约 8.3s，单价 ¥0.00022/秒）；原 `Xing-Audio4.0-ASR-Preview` 仅支持英文（中文返回 422）但更便宜（¥0.000168/秒），如需使用可设 `SILICONFLOW_ASR_MODEL=XingChenAGI/Xing-Audio4.0-ASR-Preview`。云端模型与本地 `ASR_MODEL` 分开配置，切换 provider 只需改 `ASR_PROVIDER` 并重启。`modelscope-studio` 调用器按 gradio_api 协议实现，但未在无 token 环境中实测创空间接口细节；若 API 名称/参数与创空间更新不一致，可按报错用环境变量覆盖。
 
 ## 运行
 
@@ -140,7 +140,7 @@ ASR provider（`ASR_PROVIDER`，默认 `siliconflow`：云端分片识别，失�
 也可以直接从 [Releases](https://github.com/Jayvinz/study-on-youtube/releases) 下载对应平台的预编译二进制（Linux / macOS / Windows，附 `checksums.txt`）。
 
 ```bash
-go build -o ytstudy .              # Windows 生成 ytstudy.exe；发布构建可加 -ldflags "-X main.version=v0.11.0"
+go build -o ytstudy .              # Windows 生成 ytstudy.exe；发布构建可加 -ldflags "-X main.version=v0.12.0"
 ./ytstudy                          # 默认 http://127.0.0.1:8787
 ./ytstudy version                  # 打印版本号
 ./ytstudy reset-auth               # 清除已保存的管理员账号密码（下次启动恢复初始凭据）
@@ -213,7 +213,8 @@ Windows 本地运行同理：`cd tools\tinyasr-cli && cargo build --release --lo
 | `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` | `http://127.0.0.1:7890` | 未设置 `PROXY` 时依次读取（同时识别小写形式），也支持逗号列表 |
 | `FFMPEG` | `ffmpeg` | ffmpeg 可执行文件 |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 未设置时尝试读取 `~/.omp/agent/models.yml` 的 `open-design` provider（兼容旧本地配置，可选） | OpenAI 兼容的 Chat Completions 接口（直连，不走代理）；用于 ASR 修正、字幕翻译、文稿、测验。生产部署请显式设置以上三个变量 |
-| `ASR_PROVIDER` | `siliconflow` | `siliconflow`（默认，云端分片 API）或 `local`（本地 TinyASR，可作兜底/离线）或 `modelscope-studio`（创空间 gradio_api） |
+| `ASR_PROVIDER` | `local` | `local`（默认，本地 TinyASR 优先）或 `siliconflow`（云端分片 API，可作兜底/主用）或 `modelscope-studio`（创空间 gradio_api） |
+| `ASR_CLOUD_FALLBACK` | `1` | `ASR_PROVIDER=local` 时本地失败是否自动回退云端 SiliconFlow（Qwen3-ASR）；`0` 关闭（本地失败直接报错） |
 | `ASR_LOCAL_FALLBACK` | `1` | `ASR_PROVIDER=siliconflow` 时云端失败是否自动回退本地 TinyASR；`0` 关闭（云端失败直接报错） |
 | `ASR_BIN` | `<安装目录>/bin/tinyasr-cli(.exe)`（存在时），否则 PATH 中的 `tinyasr-cli` | 本地 TinyASR 命令行程序 |
 | `ASR_MODEL` | `zh,en-ru-uk` | 本地 TinyASR 语言包（逗号分隔）：`zh`（简/繁体中文）、`en-ru-uk`（英/俄/乌）、`ja`、`ko`、`ar`、`th-lo`、`id-ms`、`fr-de` 等 38 个包 |
@@ -222,9 +223,9 @@ Windows 本地运行同理：`cd tools\tinyasr-cli && cargo build --release --lo
 | `ASR_MODEL_BASE_URL` | `https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models` | 模型下载基址；显式置空则禁用自动下载（离线部署时手动放入模型文件） |
 | `ASR_THREADS` | `0`（自动） | 本地识别线程数；`0` 取 CPU 核数（最多 8）；4 线程实测约 36–48× 实时（Ryzen 7 5700X，beam=4） |
 | `ASR_PYTHON` | `python3`（Windows 为 `python`） | 仅 `modelscope-studio` provider 使用（运行 `lib/asr_modelscope.py`） |
-| `SILICONFLOW_API_KEY` | 空 | `ASR_PROVIDER=siliconflow`（默认）时必填；只写远程 env（chmod 600），不要提交仓库 |
+| `SILICONFLOW_API_KEY` | 空 | 云端 ASR（本地失败兜底 / `ASR_PROVIDER=siliconflow`）需要；只写远程 env（chmod 600），不要提交仓库 |
 | `SILICONFLOW_BASE_URL` | `https://api.siliconflow.cn/v1` | SiliconFlow API 基址 |
-| `SILICONFLOW_ASR_MODEL` | `XingChenAGI/Xing-Audio4.0-ASR-Preview` | 云端 ASR 模型（与本地 `ASR_MODEL` 独立配置） |
+| `SILICONFLOW_ASR_MODEL` | `Qwen/Qwen3-ASR-1.7B` | 云端 ASR 模型（与本地 `ASR_MODEL` 独立配置；`XingChenAGI/Xing-Audio4.0-ASR-Preview` 仅支持英文） |
 | `ASR_CHUNK_SEC` | `120` | 云端识别分片时长（秒）；每片单独请求，越短时间戳锚点越细、请求数越多 |
 | `ASR_CONCURRENCY` | `2` | 云端分片并发上传数（1–4）；注意服务端目前单队列，并发不会提高总吞吐 |
 | `ASR_MAX_ATTEMPTS` | `3` | 单片请求最多尝试次数（429/5xx/网络错误退避重试） |
@@ -389,11 +390,11 @@ sudoedit /etc/ytstudy/youtube.env   # 填 LLM_*、代理等；局域网访问把
 # cookies：把浏览器导出的 cookies.txt 放到 /var/lib/ytstudy/cookies.txt（chown youtube:youtube，chmod 600）
 #  或写 YTDLP_COOKIES=/var/lib/ytstudy/cookies.txt；cookies.txt 已 gitignore，勿提交仓库
 # 若 bun 不在 PATH，写 YTDLP_JS_RUNTIME=bun:/opt/bun/bin/bun
-# 默认 ASR：SiliconFlow 云端分片识别（需 SILICONFLOW_API_KEY）+ 本地 TinyASR 兜底（ASR_LOCAL_FALLBACK=1）
-#   ASR_PROVIDER=siliconflow
-#   SILICONFLOW_API_KEY=<你的 SiliconFlow API Key>
-#   SILICONFLOW_ASR_MODEL=XingChenAGI/Xing-Audio4.0-ASR-Preview
-# 本地兜底 / 离线 ASR 所需（云端失败时自动使用；也可直接设 ASR_PROVIDER=local 只用本地）：
+# 默认 ASR：本地 TinyASR 优先（离线/免费），失败自动回退 SiliconFlow 云端兜底（ASR_CLOUD_FALLBACK=1）
+#   ASR_PROVIDER=local
+#   SILICONFLOW_API_KEY=<你的 SiliconFlow API Key>          # 云端兜底需要
+#   SILICONFLOW_ASR_MODEL=Qwen/Qwen3-ASR-1.7B               # 云端兜底模型（中英等多语言）
+# 本地 TinyASR 所需：
 #   ASR_MODEL=zh,en-ru-uk                  # TinyASR 语言包（逗号分隔）
 #   ASR_MODEL_DIR=/var/lib/ytstudy/models  # 模型目录需属于 DATA_DIR 下可写路径
 #   ASR_BIN=/opt/youtube/bin/tinyasr-cli   # 可省略：默认 <安装目录>/bin/tinyasr-cli

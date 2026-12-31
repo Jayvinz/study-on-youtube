@@ -47,7 +47,7 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.FFmpeg != "ffmpeg" || cfg.YTDLP != "yt-dlp" {
 		t.Fatalf("默认工具不对: %s %s", cfg.FFmpeg, cfg.YTDLP)
 	}
-	if cfg.ASR.Provider != "siliconflow" || !cfg.ASR.LocalFallback || !cfg.ASR.LLMFix || cfg.ASR.LLMConcurrency != 2 {
+	if cfg.ASR.Provider != "local" || !cfg.ASR.CloudFallback || !cfg.ASR.LocalFallback || !cfg.ASR.LLMFix || cfg.ASR.LLMConcurrency != 2 {
 		t.Fatalf("默认 ASR 配置不对: %+v", cfg.ASR)
 	}
 	if cfg.ASR.Model != "zh,en-ru-uk" || cfg.ASR.Bin != "tinyasr-cli" || cfg.ASR.FixBatch != 20 {
@@ -57,7 +57,7 @@ func TestLoadDefaults(t *testing.T) {
 		t.Fatalf("默认 ASR 模型下载地址不对: %q", cfg.ASR.ModelBaseURL)
 	}
 	sf := cfg.ASR.SiliconFlow
-	if sf.BaseURL != "https://api.siliconflow.cn/v1" || sf.Model != "XingChenAGI/Xing-Audio4.0-ASR-Preview" || sf.ChunkSec != 120 || sf.Concurrency != 2 || sf.MaxAttempts != 3 {
+	if sf.BaseURL != "https://api.siliconflow.cn/v1" || sf.Model != "Qwen/Qwen3-ASR-1.7B" || sf.ChunkSec != 120 || sf.Concurrency != 2 || sf.MaxAttempts != 3 {
 		t.Fatalf("默认 SiliconFlow 配置不对: %+v", sf)
 	}
 	if cfg.TrustProxy || cfg.CookieSecure || cfg.AllowInsecureNoAuth || cfg.Auth.Enabled {
@@ -78,8 +78,9 @@ func TestLoadOverrides(t *testing.T) {
 		"PROXY":                "",
 		"FFMPEG":               "/usr/bin/ffmpeg",
 		"YTDLP_COOKIES":        "",
-		"ASR_PROVIDER":         " LOCAL ",
+		"ASR_PROVIDER":         " SILICONFLOW ",
 		"ASR_LOCAL_FALLBACK":   "0",
+		"ASR_CLOUD_FALLBACK":   "0",
 		"ASR_LLM_FIX":          "false",
 		"ASR_LLM_BATCH":        "3",
 		"LLM_CONCURRENCY":      "9",
@@ -110,7 +111,7 @@ func TestLoadOverrides(t *testing.T) {
 	if cfg.CookieFile != "" {
 		t.Fatalf("YTDLP_COOKIES 显式置空应禁用 cookies: %q", cfg.CookieFile)
 	}
-	if cfg.ASR.Provider != "local" || cfg.ASR.LocalFallback || cfg.ASR.LLMFix {
+	if cfg.ASR.Provider != "siliconflow" || cfg.ASR.LocalFallback || cfg.ASR.CloudFallback || cfg.ASR.LLMFix {
 		t.Fatalf("ASR provider/布尔覆盖不对: %+v", cfg.ASR)
 	}
 	if cfg.ASR.FixBatch != 5 || cfg.ASR.LLMConcurrency != 4 {

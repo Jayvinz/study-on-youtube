@@ -172,6 +172,16 @@ func (s *Server) PrimaryLanguage() string {
 	return lang.Default
 }
 
+// ASRProvider 返回当前生效的 ASR 优先方案：SQLite settings 优先，其次环境变量默认值。
+func (s *Server) ASRProvider() string {
+	if v, ok, err := s.store.GetSetting(pipeline.SettingASRProvider); err == nil && ok {
+		if p := strings.ToLower(strings.TrimSpace(v)); p == "local" || p == "siliconflow" {
+			return p
+		}
+	}
+	return s.cfg.ASR.Provider
+}
+
 func (s *Server) isHTTPS(r *http.Request) bool {
 	if !s.cfg.TrustProxy {
 		return false
@@ -395,6 +405,7 @@ type healthPayload struct {
 	} `json:"auth"`
 	Queue           pipeline.QueueStatus `json:"queue"`
 	PrimaryLanguage string               `json:"primaryLanguage"`
+	ASRProvider     string               `json:"asrProvider"`
 }
 
 func (s *Server) checkExecutable(cmd string, args ...string) bool {
@@ -446,6 +457,7 @@ func (s *Server) healthPayload() healthPayload {
 	p.Auth.SetupRequired = s.SetupRequired()
 	p.Queue = s.mgr.QueueStatus()
 	p.PrimaryLanguage = s.PrimaryLanguage()
+	p.ASRProvider = s.ASRProvider()
 	return p
 }
 
@@ -548,6 +560,8 @@ func (s *Server) route(rw *respWriter, r *http.Request) {
 			"authed":                 authed,
 			"primaryLanguage":        s.PrimaryLanguage(),
 			"defaultPrimaryLanguage": s.cfg.PrimaryLanguage,
+			"asrProvider":            s.ASRProvider(),
+			"defaultAsrProvider":     s.cfg.ASR.Provider,
 			"languages":              lang.All(),
 		}
 		if authEnabled {
@@ -594,6 +608,10 @@ func (s *Server) route(rw *respWriter, r *http.Request) {
 	}
 	if pathname == "/api/settings/language" && method == http.MethodPost {
 		s.handleSetLanguage(rw, r)
+		return
+	}
+	if pathname == "/api/settings/asr" && method == http.MethodPost {
+		s.handleSetASR(rw, r)
 		return
 	}
 
@@ -980,6 +998,38 @@ func (s *Server) handleSetLanguage(rw *respWriter, r *http.Request) {
 		"ok":                     true,
 		"primaryLanguage":        cur,
 		"defaultPrimaryLanguage": s.cfg.PrimaryLanguage,
+	}, nil)
+}
+
+func (s *Server) handleSetASR(rw *respWriter, r *http.Request) {
+	body, err := readBody(r)
+	if err != nil {
+		jsonError(rw, 400, err.Error())
+		return
+	}
+	raw, _ := body["asrProvider"].(string)
+	raw = strings.ToLower(strings.TrimSpace(raw))
+	if raw == "" {
+		if err := s.store.DeleteSettings(pipeline.SettingASRProvider); err != nil {
+			jsonError(rw, 500, "保存 ASR 方案失败："+err.Error())
+			return
+		}
+	} else {
+		if raw != "local" && raw != "siliconflow" {
+			jsonErrorCode(rw, 400, "invalid_asr_provider", "不支持的 ASR 方案："+raw)
+			return
+		}
+		if err := s.store.SetSettings(map[string]string{pipeline.SettingASRProvider: raw}); err != nil {
+			jsonError(rw, 500, "保存 ASR 方案失败："+err.Error())
+			return
+		}
+	}
+	cur := s.ASRProvider()
+	log.Printf("[settings] ASR 优先方案已更新为 %s", cur)
+	writeJSON(rw, 200, map[string]any{
+		"ok":                 true,
+		"asrProvider":        cur,
+		"defaultAsrProvider": s.cfg.ASR.Provider,
 	}, nil)
 }
 

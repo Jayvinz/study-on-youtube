@@ -10,7 +10,7 @@ YouTube 동영상을 예습·퀴즈·노트가 가능한 개인 학습 워크벤
 
 - yt-dlp로 동영상 메타데이터(제목, 길이, 챕터, 썸네일)와 최적 오디오 트랙 수집(쿠키 + JS 런타임)
 - **오디오만** 다운로드(m4a 우선, 동영상 파일은 받지 않음) 후 ffmpeg로 16 kHz 모노 WAV 변환
-- 타임스탬프가 포함된 음성 인식(ASR): 기본은 SiliconFlow 클라우드 분할 ASR(실패 시 자동으로 로컬 `faster-whisper` 폴백, CPU int8, 기본 `small` 모델), 실험적 ModelScope Studio 호출기 포함
+- 타임스탬프가 포함된 음성 인식(ASR): 기본은 로컬 TinyASR(실패 시 클라우드 SiliconFlow Qwen3-ASR로 자동 폴백), 실험적 ModelScope Studio 호출기 포함
 - LLM으로 ASR 오류/동음이의어/문장부호 교정(비활성화 가능), 원어와 **주 언어**가 다르면 LLM으로 주 언어로 번역
 - 주 언어로 예습 노트 생성(챕터, 핵심 요점, 용어, 생각해 볼 질문, 텍스트만, 프레임 추출 없음)
 - 주 언어로 해설이 포함된 4지선다 퀴즈 6문항 생성
@@ -82,7 +82,7 @@ YouTube 링크를 붙여 넣고 [학습 시작]을 누르면 서버가 인식, �
 yt-dlp 메타데이터/챕터/썸네일 (쿠키 + JS 런타임으로 n-challenge 해결)
   → yt-dlp 오디오만 다운로드: audio-src.m4a (동영상 없음)
   → ffmpeg로 16 kHz 모노 WAV 변환
-  → ASR (기본 SiliconFlow 클라우드 분할, 실패 시 로컬 faster-whisper 폴백; modelscope-studio 실험적)
+  → ASR (기본 로컬 TinyASR 우선, 실패 시 클라우드 SiliconFlow Qwen3-ASR 폴백; modelscope-studio 실험적)
   → LLM 교정 (ASR_LLM_FIX=1; 검증 실패 배치는 원본 ASR 텍스트 유지)
   → LLM 번역 → PRIMARY_LANGUAGE (원어가 이미 같으면 생략)
   → 예습 노트(텍스트) → 퀴즈
@@ -92,8 +92,8 @@ yt-dlp는 YouTube 봇 검사와 n-challenge를 통과하기 위해 쿠키(Netsca
 
 ASR 공급자(`ASR_PROVIDER`):
 
-- `siliconflow`(기본): 오디오를 `ASR_CHUNK_SEC`(기본 120초) 단위로 분할하고 경계 근처의 무음 지점에서 자르며, 16 kHz 모노 32 kbps mp3를 동시 업로드하고 문장 단위 타임스탬프를 매핑합니다. 429/5xx/네트워크 오류 시 백오프로 재시도하며, 실패(할당량, 타임아웃, 5xx, 키 누락) 시 `ASR_LOCAL_FALLBACK=1`이면 자동으로 로컬 `faster-whisper`로 폴백합니다.
-- `local`: 오프라인 CPU `faster-whisper` + CTranslate2 int8, 다국어 지원, 모델은 `ASR_MODEL_DIR`(기본 `small`)에 캐시.
+- `local`(기본): [TinyASR](https://github.com/dkaraush/tinyasr) 기반 오프라인 CPU 인식. Rust 헬퍼 `tinyasr-cli`(`tools/tinyasr-cli`, 소스는 `third_party/tinyasr`에 내장)와 언어 팩(약 30–38MB, 75개 언어) 사용. 실패 시 클라우드 SiliconFlow(`ASR_CLOUD_FALLBACK=1`, 기본 켜짐, 기본 모델 `Qwen/Qwen3-ASR-1.7B`)로 자동 폴백.
+- `siliconflow`: 오디오를 `ASR_CHUNK_SEC`(기본 120초) 단위로 분할해 클라우드 인식. 기본 모델 `Qwen/Qwen3-ASR-1.7B`(다국어; `XingChenAGI/Xing-Audio4.0-ASR-Preview`는 영어 전용). 실패 시 `ASR_LOCAL_FALLBACK=1`이면 로컬 TinyASR로 폴백.
 - `modelscope-studio`(실험적): ModelScope Studio GLM-ASR-Nano-2512 gradio API 호출, `MODELSCOPE_API_TOKEN` 필요(`lib/asr_modelscope.py`).
 
 학습 페이지 자막 모드: **주 언어 / 원문 / 이중 언어**(기본 이중 언어). 자막 데이터는 `{ start, end, text, orig }` 형태이며 `orig`는 번역이 발생한 경우에만 저장되므로 그렇지 않으면 [원문] 버튼이 비활성화됩니다.
@@ -103,7 +103,7 @@ ASR 공급자(`ASR_PROVIDER`):
 서버는 Go로 구현되었습니다(`main.go` + `internal/`). 직접 의존성은 2개뿐(`modernc.org/sqlite` 순수 Go SQLite, `golang.org/x/crypto/scrypt`)이며 CGO나 Node 런타임이 필요 없습니다. 프런트엔드 `public/`은 빌드 단계 없는 네이티브 ES Module을 사용합니다. Linux / macOS / Windows 사전 빌드 바이너리는 [Releases](https://github.com/Jayvinz/study-on-youtube/releases)에 있습니다(`checksums.txt` 포함).
 
 ```bash
-go build -o ytstudy .              # Windows는 ytstudy.exe 생성; 릴리스 빌드는 -ldflags "-X main.version=v0.11.0"
+go build -o ytstudy .              # Windows는 ytstudy.exe 생성; 릴리스 빌드는 -ldflags "-X main.version=v0.12.0"
 ./ytstudy                          # 기본 http://127.0.0.1:8787
 ./ytstudy version                  # 버전 출력
 ./ytstudy reset-auth               # 저장된 관리자 자격 증명 삭제(다음 시작 시 초기 자격 증명 복원)
@@ -112,7 +112,7 @@ go build -o ytstudy .              # Windows는 ytstudy.exe 생성; 릴리스 �
 go test ./...                      # 테스트 실행
 ```
 
-요구 사항: Go ≥ 1.25, 런타임 도구 `ffmpeg`, `yt-dlp`(+ `pip install yt-dlp-ejs`), `bun` 또는 `deno`, 로컬 ASR용 venv의 Python 3 + `faster-whisper`.
+요구 사항: Go ≥ 1.25, 런타임 도구 `ffmpeg`, `yt-dlp`(+ `pip install yt-dlp-ejs`), `bun` 또는 `deno`. 로컬 ASR에는 `tinyasr-cli`(Rust ≥ 1.85로 `tools/tinyasr-cli`에서 `cargo build --release --locked`, 또는 Releases의 Linux 바이너리)가 필요합니다.
 
 첫 시작 후 기본 사용자 이름 `admin` / 기본 비밀번호 `123abc`로 로그인합니다. 첫 로그인 시 새 사용자 이름과 비밀번호를 한 번만 설정해야 하며 완료되면 기본 비밀번호는 즉시 무효화됩니다(자격 증명은 scrypt 해시로 SQLite `settings` 테이블에 저장).
 
@@ -128,11 +128,12 @@ go test ./...                      # 테스트 실행
 | `YTDLP_COOKIES` | `$DATA_DIR/cookies.txt` | Netscape 쿠키 파일(존재할 때만 전달) |
 | `YTDLP_JS_RUNTIME` | 자동 감지 `bun` → `deno` → `node`(≥23.5) | yt-dlp용 JS 런타임 |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 폴백 `~/.omp/agent/models.yml` | 교정, 번역, 예습 노트, 퀴즈용 OpenAI 호환 Chat Completions 엔드포인트 |
-| `ASR_PROVIDER` | `siliconflow` | `siliconflow` / `local` / `modelscope-studio` |
-| `ASR_LOCAL_FALLBACK` | `1` | 클라우드 ASR 실패 시 로컬 faster-whisper 폴백 |
-| `SILICONFLOW_API_KEY` | — | 기본 클라우드 ASR에 필요, 서버 환경 파일에만 보관 |
-| `SILICONFLOW_ASR_MODEL` | `XingChenAGI/Xing-Audio4.0-ASR-Preview` | 클라우드 ASR 모델 |
-| `ASR_PYTHON` / `ASR_MODEL` / `ASR_MODEL_DIR` | `python3` / `small` / `$DATA_DIR/models` | 로컬 faster-whisper 설정 |
+| `ASR_PROVIDER` | `local` | `local` / `siliconflow` / `modelscope-studio` |
+| `ASR_CLOUD_FALLBACK` | `1` | `ASR_PROVIDER=local`에서 로컬 실패 시 클라우드 SiliconFlow(Qwen3-ASR) 폴백 |
+| `ASR_LOCAL_FALLBACK` | `1` | `ASR_PROVIDER=siliconflow`에서 클라우드 ASR 실패 시 로컬 TinyASR 폴백 |
+| `SILICONFLOW_API_KEY` | — | 클라우드 ASR(로컬 실패 시 폴백 / `ASR_PROVIDER=siliconflow`)에 필요, 서버 환경 파일에만 보관 |
+| `SILICONFLOW_ASR_MODEL` | `Qwen/Qwen3-ASR-1.7B` | 클라우드 ASR 모델(`XingChenAGI/Xing-Audio4.0-ASR-Preview`는 영어 전용) |
+| `ASR_BIN` / `ASR_MODEL` / `ASR_MODEL_DIR` | `bin/tinyasr-cli`(있을 때) / `zh,en-ru-uk` / `$DATA_DIR/models` | 로컬 TinyASR 설정 |
 | `ASR_LLM_FIX` / `ASR_LLM_BATCH` / `LLM_CONCURRENCY` | `1` / `20` / `2` | LLM 교정 및 동시성 |
 | `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` | 비어 있음 | 설정 전 선택적 초기 관리자 비밀번호(DB에 자격 증명이 없을 때만 사용) |
 | `COOKIE_SECURE` / `TRUST_PROXY` / `ALLOW_INSECURE_NO_AUTH` | `0` | HTTPS 쿠키 플래그 / 리버스 프록시 헤더 신뢰 / 로그인 비활성화(로컬 디버깅 전용) |
@@ -151,7 +152,7 @@ go test ./...                      # 테스트 실행
 ## Linux systemd 배포(요약)
 
 1. `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .` (또는 릴리스 바이너리 다운로드).
-2. `/opt/youtube`에 설치(데이터는 `/var/lib/ytstudy`), `ffmpeg`, `yt-dlp` + `yt-dlp-ejs`, `bun`(또는 `deno`), `/opt/ytstudy-asr/venv`에 Python `faster-whisper` 설치.
+2. `/opt/youtube`에 설치(데이터는 `/var/lib/ytstudy`), `ffmpeg`, `yt-dlp` + `yt-dlp-ejs`, `bun`(또는 `deno`) 설치 후 로컬 ASR용 `tinyasr-cli`를 `/opt/youtube/bin/tinyasr-cli`에 배치(Releases의 Linux 바이너리 사용 가능).
 3. `deploy/youtube.env.example`을 `/etc/ytstudy/youtube.env`로 복사(chmod 600), `LLM_*`, `SILICONFLOW_API_KEY`, 프록시, 선택적 `PRIMARY_LANGUAGE` 입력.
 4. 내보낸 `cookies.txt`를 `/var/lib/ytstudy/cookies.txt`에 배치(chmod 600, 소유자 `youtube`).
 5. `deploy/youtube.service`를 `/etc/systemd/system/youtube.service`로 설치, `systemctl daemon-reload && systemctl enable --now youtube.service`.

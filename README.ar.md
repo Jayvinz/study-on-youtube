@@ -10,7 +10,7 @@
 
 - جلب بيانات الفيديو (العنوان، المدة، الفصول، الصورة المصغرة) وأفضل مسار صوتي عبر yt-dlp (ملفات تعريف الارتباط + بيئة تشغيل JavaScript)
 - تنزيل **الصوت فقط** (يفضل m4a، دون تنزيل ملف الفيديو) وتحويله إلى WAV أحادي 16 kHz عبر ffmpeg
-- التعرّف على الكلام (ASR) مع الطوابع الزمنية: افتراضيًا ASR سحابي مقسّم عبر SiliconFlow (يرجع تلقائيًا إلى `faster-whisper` المحلي عند الفشل، CPU int8، النموذج الافتراضي `small`)؛ كما يتضمن مُستدعي ModelScope Studio التجريبي
+- التعرّف على الكلام (ASR) مع الطوابع الزمنية: افتراضيًا TinyASR المحلي (يرجع تلقائيًا إلى SiliconFlow السحابي Qwen3-ASR عند الفشل)؛ كما يتضمن مُستدعي ModelScope Studio التجريبي
 - تصحيح أخطاء ASR والكلمات المتشابهة وعلامات الترقيم بواسطة LLM (يمكن تعطيله)، ثم الترجمة إلى **اللغة الأساسية** عبر LLM إذا اختلفت عن لغة الصوت
 - إنشاء «ملاحظات تحضيرية» باللغة الأساسية (فصول، نقاط رئيسية، مصطلحات، أسئلة للتفكير؛ نص فقط دون استخراج إطارات)
 - إنشاء 6 أسئلة اختبار من نوع الاختيار الواحد مع الشرح باللغة الأساسية
@@ -82,7 +82,7 @@
 yt-dlp البيانات الوصفية/الفصول/الصورة المصغرة (ملفات تعريف الارتباط + بيئة JS لتحدي n)
   → yt-dlp ينزّل الصوت فقط: audio-src.m4a (دون فيديو)
   → ffmpeg يحوّل إلى WAV أحادي 16 kHz
-  → ASR (SiliconFlow سحابي مقسّم افتراضيًا، مع رجوع إلى faster-whisper المحلي؛ modelscope-studio تجريبي)
+  → ASR (TinyASR المحلي أولًا افتراضيًا، مع رجوع إلى SiliconFlow السحابي Qwen3-ASR عند الفشل؛ modelscope-studio تجريبي)
   → تصحيح LLM (ASR_LLM_FIX=1؛ الدفعات التي تفشل في التحقق تحتفظ بنص ASR الأصلي)
   → ترجمة LLM إلى PRIMARY_LANGUAGE (تُتخطى إذا طابقت لغة الصوت)
   → ملاحظات تحضيرية (نص) → اختبار
@@ -92,8 +92,8 @@ yt-dlp البيانات الوصفية/الفصول/الصورة المصغرة 
 
 مزوّدو ASR ‏(`ASR_PROVIDER`):
 
-- `siliconflow` (افتراضي): يقسّم الصوت إلى قطع بحجم `ASR_CHUNK_SEC` (افتراضي 120 ثانية)، ويجد نقاط قطع عند الصمت قرب الحدود، ويرفع mp3 أحادي 16 kHz بسرعة 32 kbps بالتوازي، ويطابق الطوابع الزمنية على مستوى الجملة؛ يعيد المحاولة عند 429/5xx/أخطاء الشبكة بتراجع تدريجي. عند الفشل (الحصة، المهلة، 5xx، مفتاح مفقود) يرجع تلقائيًا إلى `faster-whisper` المحلي عند `ASR_LOCAL_FALLBACK=1`.
-- `local`: ‏`faster-whisper` محلي دون اتصال + CTranslate2 int8، متعدد اللغات، النموذج مخزّن في `ASR_MODEL_DIR` (افتراضي `small`).
+- `local` (افتراضي): تعرّف على الكلام محلي على CPU عبر [TinyASR](https://github.com/dkaraush/tinyasr) — أداة Rust صغيرة `tinyasr-cli` (`tools/tinyasr-cli`، المصدر مضمّن في `third_party/tinyasr`) مع حزم لغات (~30–38 ميغابايت، 75 لغة). عند الفشل يرجع تلقائيًا إلى SiliconFlow السحابي (`ASR_CLOUD_FALLBACK=1`، مفعّل افتراضيًا، النموذج `Qwen/Qwen3-ASR-1.7B`).
+- `siliconflow`: يقسّم الصوت إلى قطع بحجم `ASR_CHUNK_SEC` (افتراضي 120 ثانية) ويتعرّف عليها سحابيًا. النموذج الافتراضي `Qwen/Qwen3-ASR-1.7B` (متعدد اللغات؛ `XingChenAGI/Xing-Audio4.0-ASR-Preview` للإنجليزية فقط). عند الفشل يرجع إلى TinyASR المحلي عند `ASR_LOCAL_FALLBACK=1`.
 - `modelscope-studio` (تجريبي): يستدعي واجهة gradio لنموذج ModelScope Studio GLM-ASR-Nano-2512؛ يتطلب `MODELSCOPE_API_TOKEN` (`lib/asr_modelscope.py`).
 
 أوضاع الترجمات في صفحة الدراسة: **اللغة الأساسية / الأصل / ثنائي اللغة** (الافتراضي ثنائي اللغة). شكل المقاطع `{ start, end, text, orig }`؛ يُحفظ `orig` فقط عند حدوث ترجمة، وإلا يُعطَّل زر «الأصل».
@@ -103,7 +103,7 @@ yt-dlp البيانات الوصفية/الفصول/الصورة المصغرة 
 الخادم مكتوب بـ Go ‏(`main.go` + `internal/`): اعتمادان مباشران فقط (`modernc.org/sqlite` بصيغة Go خالصة، و`golang.org/x/crypto/scrypt`)، دون CGO أو Node. تستخدم الواجهة `public/` وحدات ES أصلية دون خطوة بناء. تتوفر ملفات تنفيذية مبنية مسبقًا لـ Linux / macOS / Windows على [Releases](https://github.com/Jayvinz/study-on-youtube/releases) (مع `checksums.txt`).
 
 ```bash
-go build -o ytstudy .              # على Windows يُنتج ytstudy.exe؛ إصدارات الإطلاق تضيف -ldflags "-X main.version=v0.11.0"
+go build -o ytstudy .              # على Windows يُنتج ytstudy.exe؛ إصدارات الإطلاق تضيف -ldflags "-X main.version=v0.12.0"
 ./ytstudy                          # الافتراضي http://127.0.0.1:8787
 ./ytstudy version                  # عرض الإصدار
 ./ytstudy reset-auth               # مسح بيانات اعتماد المدير المحفوظة (تُستعاد الابتدائية عند التشغيل التالي)
@@ -112,7 +112,7 @@ go build -o ytstudy .              # على Windows يُنتج ytstudy.exe؛ إ�
 go test ./...                      # تشغيل الاختبارات
 ```
 
-المتطلبات: Go ≥ 1.25؛ أدوات التشغيل `ffmpeg` و`yt-dlp` (+ `pip install yt-dlp-ejs`) و`bun` أو `deno`، وPython 3 مع `faster-whisper` في بيئة افتراضية لـ ASR المحلي.
+المتطلبات: Go ≥ 1.25؛ أدوات التشغيل `ffmpeg` و`yt-dlp` (+ `pip install yt-dlp-ejs`) و`bun` أو `deno`. يتطلب ASR المحلي `tinyasr-cli` (ابنِه من `tools/tinyasr-cli` عبر `cargo build --release --locked` مع Rust ≥ 1.85، أو نزّل نسخة Linux من Releases).
 
 بعد أول تشغيل سجّل الدخول باسم المستخدم الافتراضي `admin` وكلمة المرور الافتراضية `123abc`؛ أول تسجيل دخول يفرض إعدادًا لمرة واحدة لاسم مستخدم وكلمة مرور جديدين (تتوقف كلمة المرور الافتراضية فورًا). تُحفظ بيانات الاعتماد كتجزئات scrypt في جدول `settings` في SQLite.
 
@@ -128,11 +128,12 @@ go test ./...                      # تشغيل الاختبارات
 | `YTDLP_COOKIES` | `$DATA_DIR/cookies.txt` | ملف Netscape لملفات تعريف الارتباط (يُمرَّر فقط إن وُجد) |
 | `YTDLP_JS_RUNTIME` | اكتشاف تلقائي `bun` → `deno` → `node`(≥23.5) | بيئة JS لـ yt-dlp |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | احتياطي `~/.omp/agent/models.yml` | نقطة نهاية Chat Completions متوافقة مع OpenAI للتصحيح والترجمة والملاحظات والاختبارات |
-| `ASR_PROVIDER` | `siliconflow` | `siliconflow` / `local` / `modelscope-studio` |
-| `ASR_LOCAL_FALLBACK` | `1` | الرجوع إلى faster-whisper المحلي عند فشل ASR السحابي |
-| `SILICONFLOW_API_KEY` | — | مطلوب لـ ASR السحابي الافتراضي؛ احتفظ به في ملف بيئة الخادم فقط |
-| `SILICONFLOW_ASR_MODEL` | `XingChenAGI/Xing-Audio4.0-ASR-Preview` | نموذج ASR السحابي |
-| `ASR_PYTHON` / `ASR_MODEL` / `ASR_MODEL_DIR` | `python3` / `small` / `$DATA_DIR/models` | إعدادات faster-whisper المحلي |
+| `ASR_PROVIDER` | `local` | `local` / `siliconflow` / `modelscope-studio` |
+| `ASR_CLOUD_FALLBACK` | `1` | الرجوع إلى SiliconFlow السحابي (Qwen3-ASR) عند فشل ASR المحلي (`ASR_PROVIDER=local`) |
+| `ASR_LOCAL_FALLBACK` | `1` | الرجوع إلى TinyASR المحلي عند فشل ASR السحابي (`ASR_PROVIDER=siliconflow`) |
+| `SILICONFLOW_API_KEY` | — | مطلوب لـ ASR السحابي (رجوع عند فشل المحلي أو `ASR_PROVIDER=siliconflow`)؛ احتفظ به في ملف بيئة الخادم فقط |
+| `SILICONFLOW_ASR_MODEL` | `Qwen/Qwen3-ASR-1.7B` | نموذج ASR السحابي (`XingChenAGI/Xing-Audio4.0-ASR-Preview` للإنجليزية فقط) |
+| `ASR_BIN` / `ASR_MODEL` / `ASR_MODEL_DIR` | `bin/tinyasr-cli` (إن وُجد) / `zh,en-ru-uk` / `$DATA_DIR/models` | إعدادات TinyASR المحلي |
 | `ASR_LLM_FIX` / `ASR_LLM_BATCH` / `LLM_CONCURRENCY` | `1` / `20` / `2` | تصحيح LLM والتزامن |
 | `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` | فارغ | كلمة مرور مدير ابتدائية اختيارية قبل الإعداد؛ تُستخدم فقط عندما لا تحتوي القاعدة على بيانات اعتماد |
 | `COOKIE_SECURE` / `TRUST_PROXY` / `ALLOW_INSECURE_NO_AUTH` | `0` | علم كوكيز HTTPS / الثقة بترويسات البروكسي العكسي / تعطيل تسجيل الدخول (لتصحيح محلي فقط) |
@@ -151,7 +152,7 @@ go test ./...                      # تشغيل الاختبارات
 ## نشر Linux systemd (ملخص)
 
 1. ‏`CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o ytstudy .` (أو نزّل ملف الإطلاق).
-2. ثبّت في `/opt/youtube` (البيانات في `/var/lib/ytstudy`)، وثبّت `ffmpeg` و`yt-dlp` + `yt-dlp-ejs` و`bun` (أو `deno`) وPython `faster-whisper` في `/opt/ytstudy-asr/venv`.
+2. ثبّت في `/opt/youtube` (البيانات في `/var/lib/ytstudy`)، وثبّت `ffmpeg` و`yt-dlp` + `yt-dlp-ejs` و`bun` (أو `deno`)، وضع `tinyasr-cli` في `/opt/youtube/bin/tinyasr-cli` (يمكن استخدام نسخة Linux من Releases).
 3. انسخ `deploy/youtube.env.example` إلى `/etc/ytstudy/youtube.env` (chmod 600) واملأ `LLM_*` و`SILICONFLOW_API_KEY` والبروكسي و`PRIMARY_LANGUAGE` الاختياري.
 4. ضع `cookies.txt` المصدَّر في `/var/lib/ytstudy/cookies.txt` (chmod 600، المالك `youtube`).
 5. ثبّت `deploy/youtube.service` باسم `/etc/systemd/system/youtube.service` ثم `systemctl daemon-reload && systemctl enable --now youtube.service`.

@@ -2,6 +2,14 @@
 
 本文件记录项目的显著变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [v0.12.0] - 2026-12-31
+
+### 变更
+
+- **本地 ASR 改为默认优先（`ASR_PROVIDER=local`）**：本地 TinyASR 失败（缺少程序/模型等）时自动回退 SiliconFlow 云端兜底，新增 `ASR_CLOUD_FALLBACK`（默认开启；`ASR_PROVIDER=siliconflow` 时的 `ASR_LOCAL_FALLBACK` 保留）。云端默认模型改为 `Qwen/Qwen3-ASR-1.7B`（中英等多语言；原 `XingChenAGI/Xing-Audio4.0-ASR-Preview` 仅支持英文，中文请求返回 HTTP 422）；云端请求不再发送 `response_format=verbose_json`（Qwen3-ASR 不支持会返回 400，默认响应已含 text/segments），`language=None` 归一化为空。
+- **设置页可切换 ASR 优先方案**：`/settings` 新增「语音识别方案」卡片，可在本地 TinyASR 优先 / 云端 SiliconFlow 优先之间切换（保存到 SQLite `settings` 的 `asr_provider`，优先于环境变量，对新任务生效）；新增 `POST /api/settings/asr`，`/api/session` 与 `/healthz` 暴露当前值。
+- 修复 Qwen 等无 `duration` 响应在分片内估算时间戳时可能超出音频长度的问题（按下一分片起点/音频总时长封顶）；云端缺 `SILICONFLOW_API_KEY` 的报错文案改为通用表述；同步更新日/韩/俄/阿/泰/印尼语 README 的 ASR 默认值与配置说明。
+
 ## [v0.11.0] - 2026-12-31
 
 ### 变更
@@ -57,6 +65,7 @@
 - SiliconFlow `Retry-After` 等待时间设置上限（30 秒），避免超长等待。
 - 修正过时界面/文档文案（预习文稿不再配图/抽帧）。
 
+[v0.12.0]: https://github.com/Jayvinz/study-on-youtube/releases/tag/v0.12.0
 [v0.11.0]: https://github.com/Jayvinz/study-on-youtube/releases/tag/v0.11.0
 [v0.10.0]: https://github.com/Jayvinz/study-on-youtube/releases/tag/v0.10.0
 [v0.9.0]: https://github.com/Jayvinz/study-on-youtube/releases/tag/v0.9.0

@@ -27,7 +27,8 @@ type LLMConfig struct {
 // ASRConfig 是语音识别相关配置。
 type ASRConfig struct {
 	Provider       string
-	LocalFallback  bool
+	LocalFallback  bool   // provider=siliconflow 时云端失败回退本地 TinyASR
+	CloudFallback  bool   // provider=local 时本地失败回退云端 SiliconFlow
 	Python         string // modelscope-studio 的 Python 解释器
 	Bin            string // 本地 TinyASR 命令行程序（tinyasr-cli）
 	Model          string // TinyASR 语言包名，逗号分隔（如 zh,en-ru-uk）
@@ -329,12 +330,14 @@ func envOr(get Getenv, key, def string) string {
 
 func loadASR(get Getenv, root, dataDir string) ASRConfig {
 	a := ASRConfig{}
-	a.Provider = "siliconflow"
+	a.Provider = "local"
 	if v, ok := get("ASR_PROVIDER"); ok && strings.TrimSpace(v) != "" {
 		a.Provider = strings.ToLower(strings.TrimSpace(v))
 	}
 	v, ok := get("ASR_LOCAL_FALLBACK")
 	a.LocalFallback = parseBool(v, ok, true)
+	v, ok = get("ASR_CLOUD_FALLBACK")
+	a.CloudFallback = parseBool(v, ok, true)
 
 	// Python 仅 modelscope-studio provider 使用
 	if v, ok := get("ASR_PYTHON"); ok && v != "" {
@@ -388,7 +391,7 @@ func loadASR(get Getenv, root, dataDir string) ASRConfig {
 	sf := SiliconFlowConfig{}
 	sf.APIKey, _ = get("SILICONFLOW_API_KEY")
 	sf.BaseURL = trimSlash(envOr(get, "SILICONFLOW_BASE_URL", "https://api.siliconflow.cn/v1"))
-	sf.Model = envOr(get, "SILICONFLOW_ASR_MODEL", "XingChenAGI/Xing-Audio4.0-ASR-Preview")
+	sf.Model = envOr(get, "SILICONFLOW_ASR_MODEL", "Qwen/Qwen3-ASR-1.7B")
 	chunkRaw, ok := get("ASR_CHUNK_SEC")
 	sf.ChunkSec = math.Max(30, jsNumberOr(chunkRaw, ok, 120))
 	sfConcRaw, ok := get("ASR_CONCURRENCY")

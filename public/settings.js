@@ -34,6 +34,59 @@ function errorText(e) {
   return t('settings.failed', { msg: e.message });
 }
 
+const asrSelect = document.getElementById('asr-provider');
+const saveAsrBtn = document.getElementById('save-asr');
+const asrMsg = document.getElementById('asr-msg');
+const asrCurrentEl = document.getElementById('asr-current');
+const defaultAsr = session.defaultAsrProvider || 'local';
+let currentAsr = session.asrProvider || defaultAsr;
+
+function asrName(code) {
+  if (code === 'siliconflow') return t('settings.asrCloudName');
+  if (code === 'local') return t('settings.asrLocalName');
+  return code;
+}
+
+function fillAsr() {
+  asrSelect.textContent = '';
+  const follow = document.createElement('option');
+  follow.value = '';
+  follow.textContent = t('settings.asrDefault', { provider: asrName(defaultAsr) });
+  asrSelect.appendChild(follow);
+  for (const code of ['local', 'siliconflow']) {
+    const o = document.createElement('option');
+    o.value = code;
+    o.textContent = asrName(code);
+    asrSelect.appendChild(o);
+  }
+  asrSelect.value = currentAsr;
+  asrCurrentEl.textContent = t('settings.asrCurrent', { provider: asrName(currentAsr) });
+}
+fillAsr();
+
+saveAsrBtn.addEventListener('click', async () => {
+  if (saveAsrBtn.disabled) return;
+  saveAsrBtn.disabled = true;
+  saveAsrBtn.textContent = t('settings.saving');
+  asrMsg.className = 'ok-text';
+  asrMsg.textContent = '';
+  try {
+    const r = await api('/api/settings/asr', {
+      method: 'POST',
+      body: { asrProvider: asrSelect.value },
+    });
+    currentAsr = r.asrProvider;
+    asrCurrentEl.textContent = t('settings.asrCurrent', { provider: asrName(currentAsr) });
+    asrMsg.textContent = t('settings.asrSaved', { provider: asrName(currentAsr) });
+  } catch (e) {
+    asrMsg.className = 'error-text';
+    asrMsg.textContent = e.code === 'invalid_asr_provider' ? t('settings.asrInvalid') : t('settings.failed', { msg: e.message });
+  } finally {
+    saveAsrBtn.disabled = false;
+    saveAsrBtn.textContent = t('settings.save');
+  }
+});
+
 saveBtn.addEventListener('click', async () => {
   if (saveBtn.disabled) return;
   saveBtn.disabled = true;

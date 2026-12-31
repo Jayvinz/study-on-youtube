@@ -9,7 +9,73 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"ytstudy/internal/config"
+	"ytstudy/internal/store"
 )
+
+func TestChunkEndAt(t *testing.T) {
+	chunks := []chunkInfo{{offset: 0}, {offset: 120}}
+	if got := chunkEndAt(0, chunks[:1], 0, 120, 19); got != 19 {
+		t.Fatalf("短音频无 duration 应封顶到总时长: %v", got)
+	}
+	if got := chunkEndAt(0, chunks, 0, 120, 150); got != 120 {
+		t.Fatalf("中间分片应封顶到下一分片起点: %v", got)
+	}
+	if got := chunkEndAt(1, chunks, 0, 120, 150); got != 150 {
+		t.Fatalf("最后分片应封顶到总时长: %v", got)
+	}
+	if got := chunkEndAt(0, chunks, 90, 120, 150); got != 90 {
+		t.Fatalf("响应带 duration 时应按其时长: %v", got)
+	}
+}
+
+func TestAsrConfigSettingOverride(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.Open(dir, filepath.Join(dir, "media"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m := &Manager{cfg: &config.Config{ASR: config.ASRConfig{Provider: "local"}}, store: st}
+	if got := m.asrConfig().Provider; got != "local" {
+		t.Fatalf("默认应跟随配置: %s", got)
+	}
+	if err := st.SetSettings(map[string]string{SettingASRProvider: "siliconflow"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.asrConfig().Provider; got != "siliconflow" {
+		t.Fatalf("设置应覆盖默认 provider: %s", got)
+	}
+	if err := st.SetSettings(map[string]string{SettingASRProvider: "bogus"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.asrConfig().Provider; got != "local" {
+		t.Fatalf("非法设置值应被忽略: %s", got)
+	}
+}
+
+func TestRunAsrLocalCloudFallback(t *testing.T) {
+	if got := normalizeAsrLanguage("None"); got != "" {
+		t.Fatalf("None 应归一化为空: %q", got)
+	}
+	audio := filepath.Join(t.TempDir(), "audio.wav")
+	cfg := &config.Config{ASR: config.ASRConfig{
+		Provider:      "local",
+		CloudFallback: true,
+		Bin:           filepath.Join(t.TempDir(), "missing-tinyasr-cli"),
+	}}
+	m := &Manager{cfg: cfg}
+	_, err := m.runAsr(context.Background(), audio, nil)
+	if err == nil || !strings.Contains(err.Error(), "本地 ASR 失败") || !strings.Contains(err.Error(), "SILICONFLOW_API_KEY") {
+		t.Fatalf("本地失败且云端兜底也失败时应合并报错: %v", err)
+	}
+	cfg.ASR.CloudFallback = false
+	_, err = m.runAsr(context.Background(), audio, nil)
+	if err == nil || strings.Contains(err.Error(), "云端 ASR 兜底") || !strings.Contains(err.Error(), "找不到本地 ASR 程序") {
+		t.Fatalf("关闭云端兜底后应只返回本地错误: %v", err)
+	}
+}
 
 func TestSplitAsrSentences(t *testing.T) {
 	got := splitAsrSentences("Hello world. How are you? 你好。今天天气不错！好的")

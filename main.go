@@ -90,7 +90,11 @@ func asrDesc(cfg *config.Config) string {
 		if a.Lang != "" {
 			langPart = ", lang=" + a.Lang
 		}
-		return fmt.Sprintf("本地 ASR (%s%s)", a.Model, langPart)
+		desc := fmt.Sprintf("本地 ASR (%s%s)", a.Model, langPart)
+		if a.CloudFallback {
+			desc += "，失败回退 SiliconFlow 云端 " + a.SiliconFlow.Model
+		}
+		return desc
 	}
 }
 
@@ -166,7 +170,9 @@ func serve() int {
 	if cfg.ASR.LLMFix {
 		fixLabel = "开"
 	}
-	fmt.Printf("字幕管线: %s (provider=%s) + LLM 修正%s\n", asrDesc(&cfg), cfg.ASR.Provider, fixLabel)
+	effCfg := cfg
+	effCfg.ASR.Provider = srv.ASRProvider()
+	fmt.Printf("字幕管线: %s (provider=%s) + LLM 修正%s\n", asrDesc(&effCfg), effCfg.ASR.Provider, fixLabel)
 	cookieReady := cfg.CookieFile != "" && fileExists(cfg.CookieFile)
 	cookieLabel := "未配置"
 	if cookieReady {

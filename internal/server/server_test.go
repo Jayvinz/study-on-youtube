@@ -717,6 +717,49 @@ func TestInsecureNoAuthBypass(t *testing.T) {
 	}
 }
 
+func TestASRProviderSessionAndSettings(t *testing.T) {
+	e := newTestServer(t, map[string]string{"ASR_PROVIDER": "siliconflow"})
+
+	resp, data := e.do("GET", "/api/session", "", "")
+	m := decodeJSON(t, data)
+	if resp.StatusCode != 200 || m["asrProvider"] != "siliconflow" || m["defaultAsrProvider"] != "siliconflow" {
+		t.Fatalf("session ASR 方案不对: %d %s", resp.StatusCode, data)
+	}
+
+	resp, _ = e.do("POST", "/api/settings/asr", `{"asrProvider":"local"}`, "")
+	if resp.StatusCode != 401 {
+		t.Fatalf("未登录修改 ASR 方案应 401: %d", resp.StatusCode)
+	}
+
+	cookie := e.login()
+	resp, data = e.do("POST", "/api/settings/asr", `{"asrProvider":"bogus"}`, cookie)
+	if resp.StatusCode != 400 || decodeJSON(t, data)["code"] != "invalid_asr_provider" {
+		t.Fatalf("不支持的 ASR 方案应 400: %d %s", resp.StatusCode, data)
+	}
+
+	resp, data = e.do("POST", "/api/settings/asr", `{"asrProvider":"local"}`, cookie)
+	if resp.StatusCode != 200 || decodeJSON(t, data)["asrProvider"] != "local" {
+		t.Fatalf("修改 ASR 方案失败: %d %s", resp.StatusCode, data)
+	}
+	resp, data = e.do("GET", "/api/session", "", cookie)
+	if decodeJSON(t, data)["asrProvider"] != "local" {
+		t.Fatalf("session 应反映新 ASR 方案: %s", data)
+	}
+	_, data = e.do("GET", "/healthz", "", "")
+	if decodeJSON(t, data)["asrProvider"] != "local" {
+		t.Fatalf("healthz 应返回 ASR 方案: %s", data)
+	}
+	resp, data = e.do("GET", "/settings", "", cookie)
+	if resp.StatusCode != 200 || !strings.Contains(string(data), `id="asr-provider"`) {
+		t.Fatalf("设置页应包含 ASR 方案选择: %d", resp.StatusCode)
+	}
+
+	resp, data = e.do("POST", "/api/settings/asr", `{"asrProvider":""}`, cookie)
+	if resp.StatusCode != 200 || decodeJSON(t, data)["asrProvider"] != "siliconflow" {
+		t.Fatalf("清空设置应回退 env 默认: %d %s", resp.StatusCode, data)
+	}
+}
+
 func TestPrimaryLanguageSessionAndSettings(t *testing.T) {
 	e := newTestServer(t, map[string]string{"PRIMARY_LANGUAGE": "ja"})
 

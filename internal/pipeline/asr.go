@@ -178,7 +178,7 @@ func isEmojiRune(r rune) bool {
 
 func normalizeAsrLanguage(value string) string {
 	v := strings.ToLower(strings.TrimSpace(value))
-	if v == "" || v == "unknown" || v == "auto" {
+	if v == "" || v == "unknown" || v == "auto" || v == "none" {
 		return ""
 	}
 	switch v {
@@ -531,7 +531,7 @@ var reASRChunk = regexp.MustCompile(`^asr-chunk-\d+\.mp3$`)
 func (m *Manager) runAsrSiliconflow(ctx context.Context, audioPath string, onProgress func(float64)) (*ASRResult, error) {
 	sf := m.cfg.ASR.SiliconFlow
 	if sf.APIKey == "" {
-		return nil, errors.New("ASR_PROVIDER=siliconflow 需要设置 SILICONFLOW_API_KEY（Plan B 云端分片识别）")
+		return nil, errors.New("云端 ASR 需要设置 SILICONFLOW_API_KEY（SiliconFlow）")
 	}
 	dir := filepath.Dir(audioPath)
 	if entries, err := os.ReadDir(dir); err == nil {
@@ -599,7 +599,8 @@ func (m *Manager) runAsrSiliconflow(ctx context.Context, audioPath string, onPro
 		chunks[i] = chunkInfo{path: filepath.Join(dir, f), offset: offset}
 	}
 
-	fields := [][2]string{{"model", sf.Model}, {"response_format", "verbose_json"}}
+	// 不传 response_format：Qwen3-ASR 不支持 verbose_json（会 400），默认响应已含 text/segments
+	fields := [][2]string{{"model", sf.Model}}
 	if m.cfg.ASR.Lang != "" && strings.ToLower(m.cfg.ASR.Lang) != "auto" {
 		fields = append(fields, [2]string{"language", m.cfg.ASR.Lang})
 	}
@@ -694,11 +695,7 @@ func (m *Manager) runAsrSiliconflow(ctx context.Context, audioPath string, onPro
 		if detectedLang == "" {
 			detectedLang = normalizeAsrLanguage(data.Language)
 		}
-		dur := data.Duration.orZero()
-		if dur == 0 {
-			dur = sf.ChunkSec
-		}
-		chunkEnd := offset + math.Max(1, math.Min(dur, sf.ChunkSec))
+		chunkEnd := chunkEndAt(i, chunks, data.Duration.orZero(), sf.ChunkSec, totalDuration)
 		added := 0
 		for _, s := range data.Segments {
 			rawText := s.Text
@@ -772,12 +769,69 @@ func (m *Manager) runAsrModelscope(ctx context.Context, audioPath string) (*ASRR
 	return parseAsrOutput(out, a.Lang)
 }
 
-// runAsr 按 provider 调度识别；siliconflow 失败且开启兜底时自动回退本地 TinyASR。
-func (m *Manager) runAsr(ctx context.Context, audioPath string, onProgress func(float64)) (*ASRResult, error) {
+// chunkEndAt 计算分片 i 的结束时间：响应缺少 duration 时（如 Qwen3-ASR）按分片时长估算，
+// 并受下一分片起点与音频总时长约束，避免估算时间戳超出音频长度。
+func chunkEndAt(i int, chunks []chunkInfo, dur, chunkSec, totalDuration float64) float64 {
+	if dur == 0 {
+		dur = chunkSec
+	}
+	end := chunks[i].offset + math.Max(1, math.Min(dur, chunkSec))
+	if i+1 < len(chunks) {
+		end = math.Min(end, chunks[i+1].offset)
+	} else if totalDuration > 0 {
+		end = math.Min(end, totalDuration)
+	}
+	return end
+}
+
+// SettingASRProvider 是 SQLite settings 中保存的 ASR 优先方案（local / siliconflow）。
+const SettingASRProvider = "asr_provider"
+
+// asrConfig 返回当前生效的 ASR 配置：SQLite 设置优先于环境变量默认值。
+func (m *Manager) asrConfig() config.ASRConfig {
 	a := m.cfg.ASR
+	if m.store != nil {
+		if v, ok, err := m.store.GetSetting(SettingASRProvider); err == nil && ok {
+			switch p := strings.ToLower(strings.TrimSpace(v)); p {
+			case "local", "siliconflow":
+				a.Provider = p
+			}
+		}
+	}
+	return a
+}
+
+// runAsr 按 provider 调度识别：local 失败且开启云端兜底时回退 SiliconFlow；
+// siliconflow 失败且开启本地兜底时回退本地 TinyASR。
+func (m *Manager) runAsr(ctx context.Context, audioPath string, onProgress func(float64)) (*ASRResult, error) {
+	a := m.asrConfig()
 	switch a.Provider {
 	case "local":
-		return m.runAsrLocal(ctx, audioPath)
+		res, err := m.runAsrLocal(ctx, audioPath)
+		if err == nil {
+			return res, nil
+		}
+		if isAborted(ctx, err) {
+			return nil, errAborted
+		}
+		if !a.CloudFallback {
+			return nil, err
+		}
+		localMsg := util.TruncRunes(err.Error(), 300)
+		log.Printf("[asr] 本地识别失败，自动回退云端 SiliconFlow 兜底：%s", localMsg)
+		if onProgress != nil {
+			onProgress(0)
+		}
+		started := time.Now()
+		cloud, cerr := m.runAsrSiliconflow(ctx, audioPath, onProgress)
+		if cerr != nil {
+			if isAborted(ctx, cerr) {
+				return nil, errAborted
+			}
+			return nil, fmt.Errorf("本地 ASR 失败（%s）；云端 ASR 兜底也失败（%s）", localMsg, util.TruncRunes(cerr.Error(), 200))
+		}
+		log.Printf("[asr] 云端兜底识别成功（%d 段，耗时 %.1fs）", len(cloud.Segments), time.Since(started).Seconds())
+		return cloud, nil
 	case "siliconflow":
 		res, err := m.runAsrSiliconflow(ctx, audioPath, onProgress)
 		if err == nil {
